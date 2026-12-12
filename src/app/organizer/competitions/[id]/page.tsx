@@ -2,13 +2,14 @@ import { Fragment } from 'react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { queryOne } from "@/lib/db"
+import { query, queryOne } from "@/lib/db"
 import { UUID_RE, requireOrganizerPage, roleIn } from '@/lib/authz'
 import { competitionRoster, type RosterRow } from '@/lib/portal-service'
 import { Button } from '@/components/ui/button'
 import { TeamLogo } from '@/components/team-logo'
 import { AgeExceptionButtons, CompetitionForm, DeleteCompetitionButton, RemoveTeamButton } from '../../organizer-controls'
 import type { CompetitionLocation } from '@/lib/location'
+import { formatMoney, type CompetitionPayment } from '@/lib/payment-rules'
 
 export const metadata: Metadata = { title: 'Manage competition' }
 export const dynamic = 'force-dynamic'
@@ -25,7 +26,7 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
   const comp = await queryOne<{
     id: string; organization_id: string | null; org_name: string | null; title: string; description: string | null; status: string; format: string
     max_teams: number | null; min_age: number | null; max_age: number | null; registration_opens: Date | null; registration_closes: Date | null; start_at: Date | null; end_at: Date | null
-  } & CompetitionLocation>(
+  } & CompetitionLocation & CompetitionPayment>(
     `select c.*, o.name as org_name from competitions c left join organizations o on o.id = c.organization_id where c.id = $1`,
     [id]
   )
@@ -40,6 +41,24 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
     const t = teams.get(r.team_id) ?? { name: r.team_name, logo_url: r.logo_url, members: [] }
     if (r.member_id) t.members.push(r)
     teams.set(r.team_id, t)
+  }
+  const payState = new Map(
+    (await query<{ id: string; payment_status: string; held: boolean; paid_cents: number }>(
+      `select t.id, t.payment_status, coalesce(t.hold_expires_at > now(), false) as held,
+              coalesce((select sum(amount_cents) from payments p where p.team_id = t.id and p.status = 'completed'), 0)::int as paid_cents
+         from teams t where t.competition_id = $1`,
+      [id]
+    )).map((r) => [r.id, r])
+  )
+  const payLabel = (teamId: string) => {
+    const p = payState.get(teamId)
+    if (!p || comp.payment_mode === 'free') return null
+    if (p.payment_status === 'paid') return { text: `Paid ${formatMoney(p.paid_cents)}`, tone: 'text-emerald-400' }
+    if (p.payment_status === 'paid_over_capacity') return { text: `Paid ${formatMoney(p.paid_cents)}, over capacity (admin decision)`, tone: 'text-brand-yellow' }
+    if (p.payment_status === 'awaiting_payment') {
+      return { text: p.held ? 'Awaiting payment (spot held)' : 'Unpaid, hold expired (not counted)', tone: 'text-muted-foreground' }
+    }
+    return null
   }
   const players = roster.filter((r) => r.member_id).length
   const pendingExceptions = roster.filter((r) => r.age_exception === 'requested').length
@@ -78,7 +97,12 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
             city: comp.city,
             postal_code: comp.postal_code,
             location_notes: comp.location_notes,
+            payment_mode: comp.payment_mode,
+            payment_min_cents: comp.payment_min_cents,
+            payment_suggested_cents: comp.payment_suggested_cents,
+            payment_purpose: comp.payment_purpose,
           }}
+          canSetPayment={viewer.isAdmin}
         />
       </section>
 
@@ -103,8 +127,15 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
               <div className="flex min-w-0 items-center gap-3">
                 <TeamLogo url={t.logo_url} name={t.name} />
                 <h3 className="truncate font-display text-lg font-semibold">{t.name}</h3>
+                {payLabel(teamId) && <span className={`text-sm ${payLabel(teamId)!.tone}`}>{payLabel(teamId)!.text}</span>}
               </div>
-              <RemoveTeamButton teamId={teamId} name={t.name} />
+              <RemoveTeamButton
+                teamId={teamId}
+                name={t.name}
+                paidCents={payState.get(teamId)?.paid_cents ?? 0}
+                paymentMode={comp.payment_mode}
+                overCapacity={payState.get(teamId)?.payment_status === 'paid_over_capacity'}
+              />
             </div>
             <div tabIndex={0} role="region" aria-label={`${t.name} roster`} className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-sm">

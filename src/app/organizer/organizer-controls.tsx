@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Input } from '@/components/ui/input'
 import { APP_TIMEZONE, fromLocalInput, toLocalInput } from '@/lib/tz'
+import { formatMoney, paymentModeLabel, type PaymentMode } from '@/lib/payment-rules'
 
 const FORMATS = [
   ['single_elim', 'Single elimination'],
@@ -61,9 +62,15 @@ export type CompetitionValues = {
   city: string | null
   postal_code: string | null
   location_notes: string | null
+  payment_mode: PaymentMode
+  payment_min_cents: number | null
+  payment_suggested_cents: number[] | null
+  payment_purpose: string | null
 }
 
-export function CompetitionForm({ orgId, competitionId, values }: { orgId?: string; competitionId?: string; values?: CompetitionValues }) {
+const dollars = (cents: number | null | undefined) => (cents ? String(Math.round(cents / 100)) : '')
+
+export function CompetitionForm({ orgId, competitionId, values, canSetPayment = false }: { orgId?: string; competitionId?: string; values?: CompetitionValues; canSetPayment?: boolean }) {
   const [v, setV] = useState({
     title: values?.title ?? '',
     description: values?.description ?? '',
@@ -82,6 +89,11 @@ export function CompetitionForm({ orgId, competitionId, values }: { orgId?: stri
     city: values?.city ?? '',
     postal_code: values?.postal_code ?? '',
     location_notes: values?.location_notes ?? '',
+    payment_mode: (values?.payment_mode ?? 'free') as PaymentMode,
+    payment_min: dollars(values?.payment_min_cents),
+    payment_suggested_1: dollars(values?.payment_suggested_cents?.[0]),
+    payment_suggested_2: dollars(values?.payment_suggested_cents?.[1]),
+    payment_purpose: values?.payment_purpose ?? '',
   })
   const inPerson = v.location_type === 'in_person'
   // New competitions always need an address; existing ones only once an address has been saved.
@@ -89,8 +101,10 @@ export function CompetitionForm({ orgId, competitionId, values }: { orgId?: stri
   const { pending, error, done, run, router } = useAction()
   const set = (patch: Partial<typeof v>) => setV((x) => ({ ...x, ...patch }))
 
+  // Payment fields are only sent by platform admins; the server ignores them from anyone else anyway.
   const payload = () => ({
     ...v,
+    ...(canSetPayment ? {} : { payment_mode: undefined, payment_min: undefined, payment_suggested_1: undefined, payment_suggested_2: undefined, payment_purpose: undefined }),
     registration_opens: fromLocalInput(v.registration_opens),
     registration_closes: fromLocalInput(v.registration_closes),
     start_at: fromLocalInput(v.start_at),
@@ -186,6 +200,49 @@ export function CompetitionForm({ orgId, competitionId, values }: { orgId?: stri
           />
         </Field>
       </fieldset>
+      {canSetPayment ? (
+        <fieldset className="space-y-4 rounded-lg border border-dashed p-4">
+          <legend className="px-1 text-sm font-medium">Payment <span className="font-normal text-muted-foreground">(platform admins only)</span></legend>
+          <div className="flex flex-wrap gap-4 text-sm">
+            {([['free', 'Free'], ['donation', 'Donation (never refunded)'], ['entry_fee', 'Entry fee (refundable)']] as const).map(([val, label]) => (
+              <label key={val} className="inline-flex items-center gap-2">
+                <input type="radio" name="payment_mode" value={val} checked={v.payment_mode === val} onChange={() => set({ payment_mode: val })} />
+                {label}
+              </label>
+            ))}
+          </div>
+          {v.payment_mode !== 'free' && (
+            <>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Minimum per team ($)" hint="Always the first option teams see.">
+                  <Input required type="number" inputMode="numeric" min={1} max={1000} step={1} value={v.payment_min} onChange={(e) => set({ payment_min: e.target.value })} />
+                </Field>
+                <Field label="Suggested amount 2 ($)" hint="Optional, more than the minimum.">
+                  <Input type="number" inputMode="numeric" min={1} max={1000} step={1} value={v.payment_suggested_1} onChange={(e) => set({ payment_suggested_1: e.target.value })} />
+                </Field>
+                <Field label="Suggested amount 3 ($)" hint="Optional.">
+                  <Input type="number" inputMode="numeric" min={1} max={1000} step={1} value={v.payment_suggested_2} onChange={(e) => set({ payment_suggested_2: e.target.value })} />
+                </Field>
+              </div>
+              <Field label="Where the money goes" hint="Shown to teams on the payment step, e.g. “All proceeds go to …”. Don’t call it tax-deductible unless the charity issues receipts.">
+                <textarea
+                  required
+                  rows={2}
+                  maxLength={500}
+                  className="border-input w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+                  value={v.payment_purpose}
+                  onChange={(e) => set({ payment_purpose: e.target.value })}
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground">Teams pay through Square, in CAD, whole dollars, up to $1,000. The payment type can’t change once a team has registered.</p>
+            </>
+          )}
+        </fieldset>
+      ) : values && values.payment_mode !== 'free' ? (
+        <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+          Payment: {paymentModeLabel(values.payment_mode)}, from {formatMoney(values.payment_min_cents ?? 0)} per team. Only a platform admin can change this.
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Times are in {APP_TIMEZONE.replace('_', ' ')} time. Ages are checked on the start date (or the day someone registers, if there’s no start date). Blank ages mean no limit. Leave both registration dates blank to keep registration always open.
       </p>
@@ -197,15 +254,20 @@ export function CompetitionForm({ orgId, competitionId, values }: { orgId?: stri
   )
 }
 
-export function RemoveTeamButton({ teamId, name }: { teamId: string; name: string }) {
+export function RemoveTeamButton({ teamId, name, paidCents = 0, paymentMode = 'free', overCapacity = false }: { teamId: string; name: string; paidCents?: number; paymentMode?: PaymentMode; overCapacity?: boolean }) {
   const { pending, error, run } = useAction()
+  const paidNote = !paidCents
+    ? ''
+    : paymentMode === 'entry_fee' || overCapacity
+      ? ` This team paid ${formatMoney(paidCents)}. Removing them marks a refund due, and platform admins are emailed to issue it in Square.`
+      : ` This team paid a ${formatMoney(paidCents)} donation. Donations aren’t refunded.`
   return (
     <>
       <ConfirmButton
         variant="ghost"
         size="sm"
         disabled={pending}
-        message={`Remove team "${name}" from this competition? Its roster and invites are deleted.`}
+        message={`Remove team "${name}" from this competition? Its roster and invites are deleted.${paidNote}`}
         confirmLabel="Remove team"
         onConfirm={() => run(() => removeTeamAction(teamId))}
       >

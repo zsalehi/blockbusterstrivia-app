@@ -6,9 +6,12 @@ import {
   assertCompetitionAccess,
   assertOrgAccess,
   audit,
+  loadViewer,
   UUID_RE,
   type OrgRole,
 } from "./authz"
+import { MAX_PAYMENT_CENTS, PAYMENT_MODES, formatMoney, parseDollars, type PaymentMode } from "./payment-rules"
+import { onTeamRemoved } from "./payment-service"
 import { UserError } from "./team-service"
 import { LOCATION_TYPES, normalizePostalCode, type CompetitionLocation, type LocationType } from "./location"
 import type { SessionUser } from "./session"
@@ -174,6 +177,46 @@ export type CompetitionInput = {
   city?: string
   postal_code?: string
   location_notes?: string
+  // Payment settings: only platform admins can change these; ignored for everyone else.
+  payment_mode?: string
+  payment_min?: string
+  payment_suggested_1?: string
+  payment_suggested_2?: string
+  payment_purpose?: string
+}
+
+type CleanPayment = { payment_mode: PaymentMode; payment_min_cents: number | null; payment_suggested_cents: number[]; payment_purpose: string | null }
+
+function cleanPayment(input: CompetitionInput): CleanPayment {
+  const payment_mode = String(input.payment_mode ?? "free") as PaymentMode
+  if (!PAYMENT_MODES.includes(payment_mode)) throw new UserError("Choose free, donation or entry fee.")
+  if (payment_mode === "free") return { payment_mode, payment_min_cents: null, payment_suggested_cents: [], payment_purpose: null }
+
+  const min = parseDollars(input.payment_min)
+  if (!min.ok) throw new UserError(`Minimum payment: ${min.error}`)
+  if (min.cents < 100 || min.cents > MAX_PAYMENT_CENTS) throw new UserError(`The minimum payment must be between $1 and ${formatMoney(MAX_PAYMENT_CENTS)}.`)
+
+  const suggested: number[] = []
+  for (const [label, raw] of [["Suggested amount 2", input.payment_suggested_1], ["Suggested amount 3", input.payment_suggested_2]] as const) {
+    if (!String(raw ?? "").trim()) continue
+    const v = parseDollars(raw)
+    if (!v.ok) throw new UserError(`${label}: ${v.error}`)
+    if (v.cents <= min.cents) throw new UserError(`${label} must be more than the minimum (${formatMoney(min.cents)}).`)
+    if (v.cents > MAX_PAYMENT_CENTS) throw new UserError(`${label} can’t be more than ${formatMoney(MAX_PAYMENT_CENTS)}.`)
+    if (suggested.includes(v.cents)) throw new UserError("The suggested amounts must be different from each other.")
+    suggested.push(v.cents)
+  }
+
+  const payment_purpose = text(input.payment_purpose, 500)
+  if (!payment_purpose) throw new UserError("Say where the money goes. Teams see this before they pay.")
+  return { payment_mode, payment_min_cents: min.cents, payment_suggested_cents: suggested.sort((a, b) => a - b), payment_purpose }
+}
+
+async function savePayment(competitionId: string, p: CleanPayment) {
+  await query(
+    `update competitions set payment_mode = $2, payment_min_cents = $3, payment_suggested_cents = $4, payment_purpose = $5 where id = $1`,
+    [competitionId, p.payment_mode, p.payment_min_cents, p.payment_suggested_cents, p.payment_purpose]
+  )
 }
 
 function cleanDate(label: string, v: string | null | undefined): Date | null {
@@ -266,15 +309,17 @@ const COMP_COLS = `title, description, status, format, max_teams, min_age, max_a
 
 export async function createCompetition(actor: SessionUser, orgId: string, input: CompetitionInput) {
   if (!isUuid(orgId)) throw new UserError("Choose an organization.")
-  await assertOrgAccess(actor, orgId)
+  const viewer = await assertOrgAccess(actor, orgId)
   const c = cleanCompetition(input, true)
+  const payment = viewer.isAdmin && input.payment_mode !== undefined ? cleanPayment(input) : null
   const row = await queryOne<{ id: string }>(
     `insert into competitions (organization_id, created_by, ${COMP_COLS})
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) returning id`,
     [orgId, actor.id, c.title, c.description, c.status, c.format, c.max_teams, c.min_age, c.max_age, c.registration_opens, c.registration_closes, c.start_at, c.end_at,
      c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes]
   )
-  await audit(actor, "competition.create", row!.id, c.title)
+  if (payment) await savePayment(row!.id, payment)
+  await audit(actor, "competition.create", row!.id, c.title + (payment && payment.payment_mode !== "free" ? ` (${payment.payment_mode}, min ${formatMoney(payment.payment_min_cents!)})` : ""))
   revalidatePublic()
   return { id: row!.id }
 }
@@ -287,6 +332,17 @@ export async function updateCompetition(actor: SessionUser, competitionId: strin
     [competitionId]
   )
   const c = cleanCompetition(input, !!prev?.has_address)
+  const viewer = await loadViewer(actor)
+  const payment = viewer.isAdmin && input.payment_mode !== undefined ? cleanPayment(input) : null
+  if (payment) {
+    const cur = await queryOne<{ payment_mode: string; teams: number }>(
+      `select payment_mode, (select count(*)::int from teams where competition_id = $1) as teams from competitions where id = $1`,
+      [competitionId]
+    )
+    if (cur && cur.payment_mode !== payment.payment_mode && cur.teams > 0) {
+      throw new UserError("Teams have already registered, so the payment type can’t change. Amounts and the description can still be edited.")
+    }
+  }
   if (c.max_teams !== null) {
     const { n } = (await queryOne<{ n: number }>(`select count(*)::int n from teams where competition_id = $1`, [competitionId]))!
     if (c.max_teams < n) throw new UserError(`${n} teams are already registered, so the limit can’t be lower than ${n}.`)
@@ -299,6 +355,7 @@ export async function updateCompetition(actor: SessionUser, competitionId: strin
     [competitionId, c.title, c.description, c.status, c.format, c.max_teams, c.registration_opens, c.registration_closes, c.start_at, c.end_at, c.min_age, c.max_age,
      c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes]
   )
+  if (payment) await savePayment(competitionId, payment)
   await audit(actor, "competition.update", competitionId, c.title)
   revalidatePublic()
   revalidatePath(`/competitions/${competitionId}`)
@@ -322,8 +379,13 @@ export async function removeTeam(actor: SessionUser, teamId: string) {
   )
   if (!team) throw new UserError("Team not found.")
   await assertCompetitionAccess(actor, team.competition_id)
-  await query(`delete from teams where id = $1`, [teamId])
-  await audit(actor, "team.remove", team.competition_id, team.name)
+  const { auditNote, after } = await withTransaction(async (db) => {
+    const res = await onTeamRemoved(db, teamId, actor)
+    await db.query(`delete from teams where id = $1`, [teamId])
+    return res
+  })
+  await audit(actor, "team.remove", team.competition_id, team.name + auditNote)
+  for (const job of after) await job().catch((err) => console.error("After team removal", err))
   revalidatePublic()
   revalidatePath(`/competitions/${team.competition_id}`)
 }

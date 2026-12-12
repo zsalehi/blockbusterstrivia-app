@@ -1,6 +1,16 @@
 # Plan: paid competitions + competition location
 
-Status: draft for review, nothing built yet. Decisions below came out of the planning session on 2026-12-12.
+Status: built 2026-12-12 (location: `db/005_location.sql`, parent emails: `db/006_guardian_email.sql`, payments: `db/007_payments.sql`).
+Decisions below came out of the planning session on 2026-12-12.
+
+Implementation notes (differences from the first draft):
+- Refund state lives on the **payment** row (`payments.refund_status`), not the team, because removing a team deletes it.
+  Teams only track `payment_status`: not_required / awaiting_payment / paid / paid_over_capacity.
+- The payment step is the captain's team page (`/team?id=`), so a closed tab or an emailed link lands in the same place.
+- A captain whose unpaid hold expired is sent back to that team (pay or cancel); the stale-team cleanup only matters
+  when *another* captain wants the same team name.
+- Code: `src/lib/payment-rules.ts` (shared rules), `src/lib/square.ts` (Square REST client), `src/lib/payment-service.ts`
+  (checkout, webhook, refunds), `src/app/api/webhooks/square/route.ts`, `src/app/admin/payments/`.
 
 ## Decisions
 

@@ -20,7 +20,7 @@ export default async function NewCompetition({ searchParams }: { searchParams: P
         <p className="eyebrow"><Link href={`/organizer/orgs/${org.id}`} className="hover:underline">{org.name}</Link></p>
         <h1 className="mt-2 text-3xl font-bold">New competition</h1>
       </div>
-      <CompetitionForm orgId={org.id} />
+      <CompetitionForm orgId={org.id} canSetPayment={viewer.isAdmin} />
     </div>
   )
 }

@@ -9,6 +9,9 @@ import { TeamLogo } from '@/components/team-logo'
 import { Button } from '@/components/ui/button'
 import { AddMembersForm, InviteActions, LogoForm, RemoveMemberButton } from './team-controls'
 import { ageRuleFor, ageRuleText } from '@/lib/validation'
+import { formatMoney, paymentModeLabel, paymentOptions, type CompetitionPayment } from '@/lib/payment-rules'
+import { formatDate } from '@/lib/tz'
+import { PaymentPanel, PaymentProcessing } from './payment-panel'
 
 export const metadata: Metadata = { title: 'Manage team' }
 export const dynamic = 'force-dynamic'
@@ -37,29 +40,32 @@ const EXCEPTION_LABEL = {
   denied: { text: 'Age exception not approved. Replace this player or contact the organizers.', tone: 'text-destructive' },
 } as const
 
-function slotStatus(m: Member): { label: string; tone: string } {
+function slotStatus(m: Member, awaitingPayment = false): { label: string; tone: string } {
   if (m.user_id) return { label: 'Joined', tone: 'text-emerald-400' }
   if (m.guardian_email) return { label: 'Parent-managed', tone: 'text-emerald-400' }
   if (m.invitation_status === 'pending' && !m.invitation_expired) return { label: 'Invite sent', tone: 'text-brand-yellow' }
   if (m.invitation_status === 'pending' || m.invitation_status === 'expired') return { label: 'Invite expired', tone: 'text-muted-foreground' }
   if (m.invitation_status === 'revoked') return { label: 'Invite cancelled', tone: 'text-muted-foreground' }
+  if (awaitingPayment && m.member_email) return { label: 'Invited after payment', tone: 'text-muted-foreground' }
   return { label: m.member_email ? 'Not invited' : 'No email', tone: 'text-muted-foreground' }
 }
 
 export default async function TeamPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; registered?: string }>
+  searchParams: Promise<{ id?: string; registered?: string; paid?: string }>
 }) {
-  const { id = '', registered } = await searchParams
+  const { id = '', registered, paid } = await searchParams
   const here = `/team?id=${encodeURIComponent(id)}`
 
   const user = await getSessionUser()
   if (!user) redirect(`/login?next=${encodeURIComponent(here)}`)
 
   const team = UUID.test(id)
-    ? await queryOne<{ id: string; name: string; logo_url: string | null; captain_user_id: string | null; competition_id: string; competition_title: string; min_age: number | null; max_age: number | null; start_at: Date | null }>(
-        `select t.id, t.name, t.logo_url, t.captain_user_id, t.competition_id, c.title as competition_title, c.min_age, c.max_age, c.start_at
+    ? await queryOne<{ id: string; name: string; logo_url: string | null; captain_user_id: string | null; competition_id: string; competition_title: string; min_age: number | null; max_age: number | null; start_at: Date | null; payment_status: string; hold_expires_at: Date | null; hold_active: boolean; paid_cents: number } & CompetitionPayment>(
+        `select t.id, t.name, t.logo_url, t.captain_user_id, t.competition_id, c.title as competition_title, c.min_age, c.max_age, c.start_at,
+                t.payment_status, t.hold_expires_at, coalesce(t.hold_expires_at > now(), false) as hold_active, c.payment_mode, c.payment_min_cents, c.payment_suggested_cents, c.payment_purpose,
+                coalesce((select sum(amount_cents) from payments p where p.team_id = t.id and p.status = 'completed'), 0)::int as paid_cents
            from teams t join competitions c on c.id = t.competition_id where t.id = $1`,
         [id]
       )
@@ -82,6 +88,8 @@ export default async function TeamPage({
   }
 
   const isCaptain = team.captain_user_id === user.id
+  const awaitingPayment = team.payment_status === 'awaiting_payment'
+  const holdActive = team.hold_active
   const ageRule = ageRuleFor(team)
 
   const members = await query<Member>(
@@ -103,9 +111,37 @@ export default async function TeamPage({
     <>
       <PageHeader eyebrow={team.competition_title} title={team.name} />
       <div className="mx-auto max-w-3xl space-y-8 px-4 py-10">
-        {registered && (
+        {registered && !awaitingPayment && team.payment_status !== 'paid' && (
           <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
             Your team is registered. Invites have been emailed to your teammates, and they’ll appear as “Joined” once they accept.
+          </p>
+        )}
+        {registered && awaitingPayment && !paid && (
+          <p role="status" className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
+            Your team is saved. Complete the payment below to finish registering. We’ve also emailed you a link to come back to this page.
+          </p>
+        )}
+        {awaitingPayment && paid && <PaymentProcessing />}
+        {awaitingPayment && isCaptain && team.payment_min_cents && (
+          <PaymentPanel
+            teamId={team.id}
+            mode={team.payment_mode}
+            minCents={team.payment_min_cents}
+            options={paymentOptions(team)}
+            purpose={team.payment_purpose ?? ''}
+            holdText={holdActive ? formatDate(team.hold_expires_at!, 'dateTime') : null}
+          />
+        )}
+        {team.payment_status === 'paid' && (
+          <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
+            {paid || registered ? 'Payment received. You’re registered, and your teammates’ invites are on their way. ' : ''}
+            Paid {formatMoney(team.paid_cents)} ({paymentModeLabel(team.payment_mode).toLowerCase()}).
+            {isCaptain && ' To withdraw your team, contact the organizer or a platform admin.'}
+          </p>
+        )}
+        {team.payment_status === 'paid_over_capacity' && (
+          <p className="rounded-lg border border-brand-yellow/40 bg-brand-yellow/10 p-4 text-sm">
+            We received your payment of {formatMoney(team.paid_cents)}, but the competition filled up after your hold ran out. An organizer will be in touch to either confirm your spot or arrange a refund.
           </p>
         )}
 
@@ -118,7 +154,7 @@ export default async function TeamPage({
 
           <ul className="divide-y divide-border">
             {members.map((m) => {
-              const status = slotStatus(m)
+              const status = slotStatus(m, awaitingPayment)
               return (
                 <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
                   <div className="min-w-0 flex-1">
@@ -150,7 +186,7 @@ export default async function TeamPage({
           </ul>
         </section>
 
-        {isCaptain && members.length < MAX_TEAM_SIZE && (
+        {isCaptain && !awaitingPayment && members.length < MAX_TEAM_SIZE && (
           <section className="rounded-xl border bg-card p-5">
             <h2 className="mb-4 font-display text-xl font-semibold">Add teammates</h2>
             {ageRuleText(ageRule) && <p className="-mt-2 mb-4 text-sm text-muted-foreground">{ageRuleText(ageRule)}</p>}

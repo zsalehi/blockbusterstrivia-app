@@ -9,6 +9,7 @@ import { PageHeader } from '@/components/page-header'
 import { TeamLogo } from '@/components/team-logo'
 import { Button } from '@/components/ui/button'
 import { formatAddress, mapsUrl, type CompetitionLocation } from '@/lib/location'
+import { formatMoney, isPaid, paymentModeLabel, type CompetitionPayment } from '@/lib/payment-rules'
 
 export const metadata: Metadata = { title: 'Competition' }
 export const dynamic = 'force-dynamic'
@@ -21,7 +22,7 @@ type Competition = {
   registration_closes: Date | null
   start_at: Date | null
   end_at: Date | null
-} & CompetitionLocation
+} & CompetitionLocation & CompetitionPayment
 
 export default async function CompetitionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -29,7 +30,8 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
   const comp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     ? await queryOne<Competition>(
         `select id, title, description, registration_opens, registration_closes, start_at, end_at,
-                location_type, venue_name, address_line, city, postal_code, location_notes
+                location_type, venue_name, address_line, city, postal_code, location_notes,
+                payment_mode, payment_min_cents, payment_suggested_cents, payment_purpose
            from competitions where id = $1`,
         [id]
       )
@@ -78,6 +80,17 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
             </Button>
           ) : null}
         </div>
+
+        {isPaid(comp) && comp.payment_min_cents && (
+          <section aria-labelledby="entry-heading" className="rounded-xl border bg-card p-5">
+            <h2 id="entry-heading" className="mb-2 font-display text-xl font-semibold">{paymentModeLabel(comp.payment_mode)}</h2>
+            <p>
+              Each team pays at least <b>{formatMoney(comp.payment_min_cents)}</b> when registering
+              {comp.payment_mode === 'donation' ? ', and can give more if they like.' : '.'}
+            </p>
+            {comp.payment_purpose && <p className="mt-2 text-sm text-muted-foreground">{comp.payment_purpose}</p>}
+          </section>
+        )}
 
         {hasLocation && (
           <section aria-labelledby="location-heading" className="rounded-xl border bg-card p-5">

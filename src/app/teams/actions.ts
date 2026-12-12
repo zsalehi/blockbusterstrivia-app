@@ -10,6 +10,7 @@ import {
   updateTeamLogo,
   type MemberInput,
 } from '@/lib/team-service'
+import { cancelUnpaidTeam, startCheckout } from '@/lib/payment-service'
 
 export type { ActionResult }
 
@@ -42,6 +43,17 @@ export async function removeMemberAction(memberId: string) {
 export async function updateLogoAction(teamId: string, logoUrl: string) {
   return run(async (user) => {
     await updateTeamLogo(user, teamId, logoUrl)
+    return {}
+  })
+}
+
+export async function startCheckoutAction(teamId: string, amountCents: number, confirmed: boolean) {
+  return run((user) => startCheckout(user, teamId, { amountCents, confirmed }))
+}
+
+export async function cancelUnpaidTeamAction(teamId: string) {
+  return run(async (user) => {
+    await cancelUnpaidTeam(user, teamId)
     return {}
   })
 }

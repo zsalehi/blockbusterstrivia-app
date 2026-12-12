@@ -25,3 +25,25 @@ export async function setPlatformRoleAction(userId: string, role: 'admin' | 'pla
     return {}
   })
 }
+
+export async function acceptOverCapacityTeamAction(teamId: string) {
+  return run(async (user) => {
+    const { assertAdmin, audit } = await import('@/lib/authz')
+    const { acceptOverCapacityTeam } = await import('@/lib/payment-service')
+    await assertAdmin(user)
+    await acceptOverCapacityTeam(teamId)
+    await audit(user, 'payment.accept_over_capacity', teamId)
+    return {}
+  })
+}
+
+export async function resolvePaymentAlertAction(paymentId: string) {
+  return run(async (user) => {
+    const { assertAdmin, audit } = await import('@/lib/authz')
+    const { resolveAlert } = await import('@/lib/payment-service')
+    await assertAdmin(user)
+    await resolveAlert(paymentId)
+    await audit(user, 'payment.resolve_alert', paymentId)
+    return {}
+  })
+}
