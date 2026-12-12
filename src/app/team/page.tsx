@@ -28,6 +28,7 @@ type Member = {
   invitation_status: string | null
   invitation_expired: boolean | null
   age_exception: 'requested' | 'approved' | 'denied' | null
+  guardian_email: boolean
 }
 
 const EXCEPTION_LABEL = {
@@ -38,6 +39,7 @@ const EXCEPTION_LABEL = {
 
 function slotStatus(m: Member): { label: string; tone: string } {
   if (m.user_id) return { label: 'Joined', tone: 'text-emerald-400' }
+  if (m.guardian_email) return { label: 'Parent-managed', tone: 'text-emerald-400' }
   if (m.invitation_status === 'pending' && !m.invitation_expired) return { label: 'Invite sent', tone: 'text-brand-yellow' }
   if (m.invitation_status === 'pending' || m.invitation_status === 'expired') return { label: 'Invite expired', tone: 'text-muted-foreground' }
   if (m.invitation_status === 'revoked') return { label: 'Invite cancelled', tone: 'text-muted-foreground' }
@@ -83,7 +85,7 @@ export default async function TeamPage({
   const ageRule = ageRuleFor(team)
 
   const members = await query<Member>(
-    `select tm.id, tm.user_id, tm.role, tm.full_name, tm.handle, tm.phone, tm.member_email, tm.age_exception,
+    `select tm.id, tm.user_id, tm.role, tm.full_name, tm.handle, tm.phone, tm.member_email, tm.age_exception, tm.guardian_email,
             case when tm.date_of_birth is not null
                  then extract(year from age(current_date, tm.date_of_birth))::int end as age,
             i.id as invitation_id, i.status as invitation_status, (i.expires_at < now()) as invitation_expired
@@ -129,7 +131,7 @@ export default async function TeamPage({
                     )}
                     {isCaptain && (
                       <p className="truncate text-sm text-muted-foreground">
-                        {[m.member_email, m.phone, m.age !== null ? `Age ${m.age}` : null].filter(Boolean).join(' · ')}
+                        {[m.member_email && m.guardian_email ? `${m.member_email} (parent)` : m.member_email, m.phone, m.age !== null ? `Age ${m.age}` : null].filter(Boolean).join(' · ')}
                       </p>
                     )}
                   </div>

@@ -8,6 +8,7 @@ import { competitionRoster, type RosterRow } from '@/lib/portal-service'
 import { Button } from '@/components/ui/button'
 import { TeamLogo } from '@/components/team-logo'
 import { AgeExceptionButtons, CompetitionForm, DeleteCompetitionButton, RemoveTeamButton } from '../../organizer-controls'
+import type { CompetitionLocation } from '@/lib/location'
 
 export const metadata: Metadata = { title: 'Manage competition' }
 export const dynamic = 'force-dynamic'
@@ -24,7 +25,7 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
   const comp = await queryOne<{
     id: string; organization_id: string | null; org_name: string | null; title: string; description: string | null; status: string; format: string
     max_teams: number | null; min_age: number | null; max_age: number | null; registration_opens: Date | null; registration_closes: Date | null; start_at: Date | null; end_at: Date | null
-  }>(
+  } & CompetitionLocation>(
     `select c.*, o.name as org_name from competitions c left join organizations o on o.id = c.organization_id where c.id = $1`,
     [id]
   )
@@ -71,6 +72,12 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
             registration_closes: comp.registration_closes?.toISOString() ?? null,
             start_at: comp.start_at?.toISOString() ?? null,
             end_at: comp.end_at?.toISOString() ?? null,
+            location_type: comp.location_type,
+            venue_name: comp.venue_name,
+            address_line: comp.address_line,
+            city: comp.city,
+            postal_code: comp.postal_code,
+            location_notes: comp.location_notes,
           }}
         />
       </section>
@@ -110,7 +117,7 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
                     <tr>
                       <td className="py-1.5 pr-3 font-medium">{m.full_name}</td>
                       <td className="py-1.5 pr-3 capitalize">{m.role}</td>
-                      <td className="py-1.5 pr-3 text-muted-foreground">{m.member_email ?? '—'}</td>
+                      <td className="py-1.5 pr-3 text-muted-foreground">{m.member_email ? (m.guardian_email ? `${m.member_email} (parent)` : m.member_email) : '—'}</td>
                       <td className="py-1.5 pr-3 text-muted-foreground">{m.phone ?? '—'}</td>
                       <td className="py-1.5 pr-3">{m.age ?? '—'}</td>
                       <td className="py-1.5">{inviteLabel(m)}</td>

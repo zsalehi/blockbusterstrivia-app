@@ -224,3 +224,22 @@ export function AgeFields({
 export function exceptionReasonFor(dob: string, rule: AgeRule, e: AgeException): string {
   return e.requested && ageStatus(dob, rule) === 'too_young' ? e.reason : ''
 }
+
+// "This is a parent or guardian's email": only offered once the birth date shows a player under 18.
+export function GuardianEmailToggle({ dob, rule, checked, onChange }: { dob: string; rule: AgeRule; checked: boolean; onChange: (v: boolean) => void }) {
+  if (!isMinor(dob, rule.onYmd)) return null
+  return (
+    <label className="flex items-start gap-2 text-sm">
+      <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span>
+        This is a parent or guardian’s email
+        <span className="block text-xs text-muted-foreground">For players under 18. The parent gets a notice instead of an invite, and can use the same email for more than one child.</span>
+      </span>
+    </label>
+  )
+}
+
+// The value to send to the server: the guardian box only counts while the player is still under 18.
+export function guardianEmailFor(dob: string, rule: AgeRule, checked: boolean): boolean {
+  return checked && isMinor(dob, rule.onYmd)
+}

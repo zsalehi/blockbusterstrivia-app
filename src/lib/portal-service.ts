@@ -10,6 +10,7 @@ import {
   type OrgRole,
 } from "./authz"
 import { UserError } from "./team-service"
+import { LOCATION_TYPES, normalizePostalCode, type CompetitionLocation, type LocationType } from "./location"
 import type { SessionUser } from "./session"
 
 const norm = (e: unknown) => String(e ?? "").trim().toLowerCase()
@@ -167,6 +168,12 @@ export type CompetitionInput = {
   registration_closes?: string | null
   start_at?: string | null
   end_at?: string | null
+  location_type?: string
+  venue_name?: string
+  address_line?: string
+  city?: string
+  postal_code?: string
+  location_notes?: string
 }
 
 function cleanDate(label: string, v: string | null | undefined): Date | null {
@@ -184,7 +191,38 @@ function cleanAge(label: string, raw: string | undefined): number | null {
   return n
 }
 
-function cleanCompetition(input: CompetitionInput) {
+function text(raw: string | undefined, max: number): string | null {
+  return String(raw ?? "").trim().slice(0, max) || null
+}
+
+// requireAddress: true for new competitions, and for existing ones that already have an address saved.
+function cleanLocation(input: CompetitionInput, requireAddress: boolean): CompetitionLocation {
+  const location_type = String(input.location_type ?? "in_person") as LocationType
+  if (!LOCATION_TYPES.includes(location_type)) throw new UserError("Choose in person or online.")
+  const loc: CompetitionLocation = {
+    location_type,
+    venue_name: text(input.venue_name, 150),
+    address_line: text(input.address_line, 200),
+    city: text(input.city, 100),
+    postal_code: normalizePostalCode(String(input.postal_code ?? "").slice(0, 20)),
+    location_notes: text(input.location_notes, 1000),
+  }
+
+  if (location_type === "online") {
+    // Don't keep a stale address around that could resurface if the type is switched back.
+    // location_notes stays: for online competitions it's the "How to join" text.
+    return { ...loc, venue_name: null, address_line: null, city: null, postal_code: null }
+  }
+  if (requireAddress) {
+    if (!loc.venue_name) throw new UserError("Add the venue name.")
+    if (!loc.address_line) throw new UserError("Add the venue’s street address.")
+    if (!loc.city) throw new UserError("Add the city.")
+  }
+
+  return loc
+}
+
+function cleanCompetition(input: CompetitionInput, requireAddress: boolean) {
   const title = String(input.title ?? "").trim().slice(0, 150)
   if (!title) throw new UserError("Give the competition a title.")
   const description = String(input.description ?? "").trim().slice(0, 4000) || null
@@ -218,19 +256,23 @@ function cleanCompetition(input: CompetitionInput) {
   }
   if (start_at && end_at && end_at < start_at) throw new UserError("The end date must be after the start date.")
 
-  return { title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at }
+  const loc = cleanLocation(input, requireAddress)
+
+  return { title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at, ...loc }
 }
 
-const COMP_COLS = `title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at`
+const COMP_COLS = `title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at,
+  location_type, venue_name, address_line, city, postal_code, location_notes`
 
 export async function createCompetition(actor: SessionUser, orgId: string, input: CompetitionInput) {
   if (!isUuid(orgId)) throw new UserError("Choose an organization.")
   await assertOrgAccess(actor, orgId)
-  const c = cleanCompetition(input)
+  const c = cleanCompetition(input, true)
   const row = await queryOne<{ id: string }>(
     `insert into competitions (organization_id, created_by, ${COMP_COLS})
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-    [orgId, actor.id, c.title, c.description, c.status, c.format, c.max_teams, c.min_age, c.max_age, c.registration_opens, c.registration_closes, c.start_at, c.end_at]
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) returning id`,
+    [orgId, actor.id, c.title, c.description, c.status, c.format, c.max_teams, c.min_age, c.max_age, c.registration_opens, c.registration_closes, c.start_at, c.end_at,
+     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes]
   )
   await audit(actor, "competition.create", row!.id, c.title)
   revalidatePublic()
@@ -239,16 +281,23 @@ export async function createCompetition(actor: SessionUser, orgId: string, input
 
 export async function updateCompetition(actor: SessionUser, competitionId: string, input: CompetitionInput) {
   await assertCompetitionAccess(actor, competitionId)
-  const c = cleanCompetition(input)
+  // Older competitions may have no address yet; once one is saved it can't be blanked again.
+  const prev = await queryOne<{ has_address: boolean }>(
+    `select (address_line is not null) as has_address from competitions where id = $1`,
+    [competitionId]
+  )
+  const c = cleanCompetition(input, !!prev?.has_address)
   if (c.max_teams !== null) {
     const { n } = (await queryOne<{ n: number }>(`select count(*)::int n from teams where competition_id = $1`, [competitionId]))!
     if (c.max_teams < n) throw new UserError(`${n} teams are already registered, so the limit can’t be lower than ${n}.`)
   }
   await query(
     `update competitions set title = $2, description = $3, status = $4, format = $5, max_teams = $6,
-            registration_opens = $7, registration_closes = $8, start_at = $9, end_at = $10, min_age = $11, max_age = $12
+            registration_opens = $7, registration_closes = $8, start_at = $9, end_at = $10, min_age = $11, max_age = $12,
+            location_type = $13, venue_name = $14, address_line = $15, city = $16, postal_code = $17, location_notes = $18
       where id = $1`,
-    [competitionId, c.title, c.description, c.status, c.format, c.max_teams, c.registration_opens, c.registration_closes, c.start_at, c.end_at, c.min_age, c.max_age]
+    [competitionId, c.title, c.description, c.status, c.format, c.max_teams, c.registration_opens, c.registration_closes, c.start_at, c.end_at, c.min_age, c.max_age,
+     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes]
   )
   await audit(actor, "competition.update", competitionId, c.title)
   revalidatePublic()
@@ -316,6 +365,7 @@ export type RosterRow = {
   invite_status: string | null
   age_exception: "requested" | "approved" | "denied" | null
   age_exception_note: string | null
+  guardian_email: boolean
 }
 
 // Full roster with contact details. Callers must have passed assertCompetitionAccess first.
@@ -326,7 +376,7 @@ export async function competitionRoster(competitionId: string): Promise<RosterRo
             to_char(tm.date_of_birth, 'YYYY-MM-DD') as date_of_birth,
             case when tm.date_of_birth is not null
                  then extract(year from age(current_date, tm.date_of_birth))::int end as age,
-            (tm.user_id is not null) as joined, tm.age_exception, tm.age_exception_note,
+            (tm.user_id is not null) as joined, tm.age_exception, tm.age_exception_note, coalesce(tm.guardian_email, false) as guardian_email,
             (select i.status from team_invitations i where i.team_member_id = tm.id
               order by i.created_at desc limit 1) as invite_status
        from teams t
@@ -347,12 +397,13 @@ function csvCell(v: unknown): string {
 export async function competitionRosterCsv(actor: SessionUser, competitionId: string): Promise<{ csv: string; title: string }> {
   const comp = await assertCompetitionAccess(actor, competitionId)
   const rows = await competitionRoster(competitionId)
-  const header = ["Team", "Name", "Role", "Email", "Phone", "Date of birth", "Age", "Account", "Invite", "Age exception", "Exception reason"]
+  const header = ["Team", "Name", "Role", "Email", "Email belongs to", "Phone", "Date of birth", "Age", "Account", "Invite", "Age exception", "Exception reason"]
   const lines = [header, ...rows.filter((r) => r.member_id).map((r) => [
     r.team_name,
     r.full_name,
     r.role,
     r.member_email,
+    r.member_email ? (r.guardian_email ? "parent/guardian" : "player") : "",
     r.phone,
     r.date_of_birth,
     r.age,

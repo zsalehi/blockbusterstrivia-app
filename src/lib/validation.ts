@@ -220,6 +220,8 @@ export type MemberFields = {
   handle?: unknown
   // Non-empty means the captain is requesting a min-age exception for this player.
   age_exception_reason?: unknown
+  // True: `email` belongs to the player's parent or guardian (players under 18 only).
+  guardian_email?: unknown
 }
 export type CleanMemberFields = {
   full_name: string
@@ -229,6 +231,7 @@ export type CleanMemberFields = {
   handle: string
   // Set only when the player is under min_age and a reason was given.
   age_exception_note: string
+  guardian_email: boolean
 }
 
 // Validates every field of one roster entry. Errors are prefixed with `label`.
@@ -241,7 +244,7 @@ export function checkMember(
   const checks = {
     full_name: checkFullName(m.full_name),
     date_of_birth: checkDob(m.date_of_birth, { rule, exception: wantsException }),
-    email: checkEmail(m.email),
+    email: checkEmail(m.email, { required: true }),
     phone: checkPhone(m.phone),
     handle: checkHandle(m.handle),
   }
@@ -254,9 +257,14 @@ export function checkMember(
     if (!reason.ok) return { ok: false, error: `${label}: ${reason.error}` }
     age_exception_note = reason.value
   }
+  const guardian_email = m.guardian_email === true || m.guardian_email === "true"
+  if (guardian_email && !isMinor(v("date_of_birth"), rule?.onYmd)) {
+    return { ok: false, error: `${label}: A parent or guardian’s email can only be used for players under 18.` }
+  }
   return {
     ok: true,
     value: {
+      guardian_email,
       full_name: v("full_name"),
       date_of_birth: v("date_of_birth"),
       email: v("email"),
@@ -265,4 +273,24 @@ export function checkMember(
       age_exception_note,
     },
   }
+}
+
+// Emails within one team. Each player needs their own email, except that one parent or guardian's
+// email may repeat for several children. A parent's email can't also be a player's own email.
+// Returns an error message, or null when the roster is fine.
+export function checkRosterEmails(members: { email: string; guardian_email: boolean }[]): string | null {
+  const own = new Set<string>()
+  const guardian = new Set<string>()
+  for (const m of members) {
+    if (!m.email) continue
+    if (m.guardian_email) {
+      if (own.has(m.email)) return `${m.email} is a player’s own email, so it can’t also be used as a parent’s email on this team.`
+      guardian.add(m.email)
+    } else {
+      if (own.has(m.email)) return `${m.email} is listed more than once. Each player needs their own email, unless it’s a parent or guardian’s email for players under 18.`
+      if (guardian.has(m.email)) return `${m.email} is a parent’s email on this team, so it can’t also be a player’s own email.`
+      own.add(m.email)
+    }
+  }
+  return null
 }

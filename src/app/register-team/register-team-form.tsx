@@ -6,12 +6,12 @@ import { Plus, X } from 'lucide-react'
 import { registerTeamAction } from '@/app/teams/actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { AgeFields, EmailInput, exceptionReasonFor, FullNameInput, HandleInput, PhoneInput, TeamNameInput, type AgeException } from '@/components/checked-input'
-import { checkMember, checkTeamName, type AgeRule } from '@/lib/validation'
+import { AgeFields, EmailInput, exceptionReasonFor, FullNameInput, GuardianEmailToggle, guardianEmailFor, HandleInput, PhoneInput, TeamNameInput, type AgeException } from '@/components/checked-input'
+import { checkMember, checkRosterEmails, checkTeamName, type AgeRule } from '@/lib/validation'
 
-type Member = { full_name: string; date_of_birth: string; email: string; handle: string; phone: string; exception: AgeException }
+type Member = { full_name: string; date_of_birth: string; email: string; handle: string; phone: string; exception: AgeException; guardian: boolean }
 const noException: AgeException = { requested: false, reason: '' }
-const blank: Member = { full_name: '', date_of_birth: '', email: '', handle: '', phone: '', exception: noException }
+const blank: Member = { full_name: '', date_of_birth: '', email: '', handle: '', phone: '', exception: noException, guardian: false }
 
 function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -23,7 +23,7 @@ function Field({ label, children, hint }: { label: string; children: React.React
   )
 }
 
-type CaptainDefaults = Omit<Member, 'exception'>
+type CaptainDefaults = Omit<Member, 'exception' | 'guardian'>
 
 // Bring the error banner into view; jump instead of gliding for people who asked for reduced motion.
 function scrollToTop() {
@@ -36,13 +36,17 @@ export function RegisterTeamForm({ competitionId, captain, ageRule }: { competit
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [teamName, setTeamName] = useState('')
-  const [captainInfo, setCaptainInfo] = useState<Member>({ ...captain, exception: noException })
+  const [captainInfo, setCaptainInfo] = useState<Member>({ ...captain, exception: noException, guardian: false })
   const [mates, setMates] = useState<Member[]>([{ ...blank }])
 
   const setMate = (i: number, patch: Partial<Member>) =>
     setMates((m) => m.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   // What the server receives: the exception reason only when it still applies.
-  const toInput = ({ exception, ...m }: Member) => ({ ...m, age_exception_reason: exceptionReasonFor(m.date_of_birth, ageRule, exception) })
+  const toInput = ({ exception, guardian, ...m }: Member) => ({
+    ...m,
+    age_exception_reason: exceptionReasonFor(m.date_of_birth, ageRule, exception),
+    guardian_email: guardianEmailFor(m.date_of_birth, ageRule, guardian),
+  })
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -53,8 +57,9 @@ export function RegisterTeamForm({ competitionId, captain, ageRule }: { competit
       checkMember(toInput(captainInfo), 'You (captain)', ageRule),
       ...mates.map((m, i) => checkMember(toInput(m), `Teammate ${i + 1}`, ageRule)),
     ].find((r) => !r.ok)
-    if (problem && !problem.ok) {
-      setError(problem.error)
+    const emailProblem = checkRosterEmails([toInput(captainInfo), ...mates.map(toInput)].map((m) => ({ email: m.email.trim().toLowerCase(), guardian_email: m.guardian_email })))
+    if ((problem && !problem.ok) || emailProblem) {
+      setError(problem && !problem.ok ? problem.error : emailProblem)
       scrollToTop()
       return
     }
@@ -134,9 +139,12 @@ export function RegisterTeamForm({ competitionId, captain, ageRule }: { competit
               exception={m.exception}
               onExceptionChange={(x) => setMate(i, { exception: x })}
             />
-            <Field label="Email" hint="We’ll send their invite here.">
-              <EmailInput value={m.email} onChange={(e) => setMate(i, { email: e.target.value })} onCleanValue={(v) => setMate(i, { email: v })} />
-            </Field>
+            <div className="space-y-2">
+              <Field label="Email" hint={guardianEmailFor(m.date_of_birth, ageRule, m.guardian) ? 'We’ll send the parent a notice here.' : 'We’ll send their invite here. Each player needs their own.'}>
+                <EmailInput required value={m.email} onChange={(e) => setMate(i, { email: e.target.value })} onCleanValue={(v) => setMate(i, { email: v })} />
+              </Field>
+              <GuardianEmailToggle dob={m.date_of_birth} rule={ageRule} checked={m.guardian} onChange={(v) => setMate(i, { guardian: v })} />
+            </div>
             <Field label="Phone">
               <PhoneInput value={m.phone} onChange={(e) => setMate(i, { phone: e.target.value })} onCleanValue={(v) => setMate(i, { phone: v })} />
             </Field>

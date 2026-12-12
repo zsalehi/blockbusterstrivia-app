@@ -55,6 +55,12 @@ export type CompetitionValues = {
   registration_closes: string | null
   start_at: string | null
   end_at: string | null
+  location_type: string
+  venue_name: string | null
+  address_line: string | null
+  city: string | null
+  postal_code: string | null
+  location_notes: string | null
 }
 
 export function CompetitionForm({ orgId, competitionId, values }: { orgId?: string; competitionId?: string; values?: CompetitionValues }) {
@@ -70,7 +76,16 @@ export function CompetitionForm({ orgId, competitionId, values }: { orgId?: stri
     registration_closes: toLocalInput(values?.registration_closes),
     start_at: toLocalInput(values?.start_at),
     end_at: toLocalInput(values?.end_at),
+    location_type: values?.location_type ?? 'in_person',
+    venue_name: values?.venue_name ?? '',
+    address_line: values?.address_line ?? '',
+    city: values?.city ?? '',
+    postal_code: values?.postal_code ?? '',
+    location_notes: values?.location_notes ?? '',
   })
+  const inPerson = v.location_type === 'in_person'
+  // New competitions always need an address; existing ones only once an address has been saved.
+  const addressRequired = inPerson && (!competitionId || !!values?.address_line)
   const { pending, error, done, run, router } = useAction()
   const set = (patch: Partial<typeof v>) => setV((x) => ({ ...x, ...patch }))
 
@@ -136,6 +151,41 @@ export function CompetitionForm({ orgId, competitionId, values }: { orgId?: stri
           <Input type="datetime-local" value={v.end_at} onChange={(e) => set({ end_at: e.target.value })} />
         </Field>
       </div>
+      <fieldset className="space-y-4">
+        <legend className="text-sm font-medium">Location</legend>
+        <div className="flex flex-wrap gap-4 text-sm">
+          {([['in_person', 'In person'], ['online', 'Online']] as const).map(([val, label]) => (
+            <label key={val} className="inline-flex items-center gap-2">
+              <input type="radio" name="location_type" value={val} checked={v.location_type === val} onChange={() => set({ location_type: val })} />
+              {label}
+            </label>
+          ))}
+        </div>
+        {inPerson && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Venue name">
+              <Input required={addressRequired} autoComplete="organization" value={v.venue_name} onChange={(e) => set({ venue_name: e.target.value })} placeholder="North York Civic Centre" />
+            </Field>
+            <Field label="Street address">
+              <Input required={addressRequired} autoComplete="street-address" value={v.address_line} onChange={(e) => set({ address_line: e.target.value })} placeholder="5100 Yonge St" />
+            </Field>
+            <Field label="City">
+              <Input required={addressRequired} autoComplete="address-level2" value={v.city} onChange={(e) => set({ city: e.target.value })} placeholder="Toronto" />
+            </Field>
+            <Field label="Postal code">
+              <Input autoComplete="postal-code" value={v.postal_code} onChange={(e) => set({ postal_code: e.target.value })} placeholder="M2N 5V7" />
+            </Field>
+          </div>
+        )}
+        <Field label={inPerson ? 'Getting there' : 'How to join'} hint={inPerson ? 'Optional: parking, which entrance, accessibility.' : 'Optional: shown on the public page, so don’t put private meeting links here.'}>
+          <textarea
+            className="border-input w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+            rows={2}
+            value={v.location_notes}
+            onChange={(e) => set({ location_notes: e.target.value })}
+          />
+        </Field>
+      </fieldset>
       <p className="text-xs text-muted-foreground">
         Times are in {APP_TIMEZONE.replace('_', ' ')} time. Ages are checked on the start date (or the day someone registers, if there’s no start date). Blank ages mean no limit. Leave both registration dates blank to keep registration always open.
       </p>

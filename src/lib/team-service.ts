@@ -7,7 +7,7 @@ import { emailLayout, emailShell, escapeHtml, sendEmail, sendEmailsPaced } from 
 import { isRegistrationOpen } from "./competition"
 import { siteUrl } from "./site-url"
 import type { SessionUser } from "./session"
-import { ageRuleFor, checkDob, checkFullName, checkHandle, checkMember, checkPhone, checkTeamName, type AgeRule } from "./validation"
+import { ageRuleFor, checkDob, checkFullName, checkHandle, checkMember, checkPhone, checkRosterEmails, checkTeamName, type AgeRule } from "./validation"
 
 export const MIN_TEAM_SIZE = 2
 export const MAX_TEAM_SIZE = 4
@@ -24,6 +24,7 @@ export type MemberInput = {
   handle?: string
   phone?: string
   age_exception_reason?: string
+  guardian_email?: boolean
 }
 
 type CleanMember = {
@@ -34,6 +35,7 @@ type CleanMember = {
   handle: string
   phone: string
   age_exception_note: string
+  guardian_email: boolean
 }
 
 const normalizeEmail = (e: unknown) => String(e ?? "").trim().toLowerCase()
@@ -45,6 +47,7 @@ function newToken() {
 function cleanMember(m: MemberInput, label: string, role: "captain" | "member", rule: AgeRule): CleanMember {
   const r = checkMember(m, label, rule)
   if (!r.ok) throw new UserError(r.error)
+  if (role === "captain" && r.value.guardian_email) throw new UserError("The captain needs to use their own email, the one they log in with.")
   return { role, ...r.value }
 }
 
@@ -56,12 +59,22 @@ async function competitionAgeRule(competitionId: string, db?: PoolClient): Promi
   return ageRuleFor(row)
 }
 
-function assertNoDuplicateEmails(members: CleanMember[]) {
-  const seen = new Set<string>()
-  for (const m of members) {
-    if (!m.email) continue
-    if (seen.has(m.email)) throw new UserError(`${m.email} is listed more than once.`)
-    seen.add(m.email)
+function assertRosterEmails(members: { email: string; guardian_email: boolean }[]) {
+  const problem = checkRosterEmails(members)
+  if (problem) throw new UserError(problem)
+}
+
+// Players listed under a parent's email get no invite; the parent gets this notice instead.
+function guardianNoticeEmail(teamName: string, competitionTitle: string, playerName: string, captainEmail: string) {
+  return {
+    subject: `${playerName} has been added to ${teamName}`,
+    html: emailLayout(
+      "Your child has been added to a team",
+      `${captainEmail || "A team captain"} added ${playerName} to the team “${teamName}” for ${competitionTitle} at BlockBusters Trivia, and listed this email as their parent or guardian’s.`,
+      "View competitions",
+      `${siteUrl}/competitions`,
+      { note: "Your child doesn’t need to accept an invite or make an account. If this wasn’t expected, contact the team captain or reply to this email." }
+    ),
   }
 }
 
@@ -154,7 +167,7 @@ export async function registerTeam(
   )
   // The captain's own email is their login, never what the form sent.
   members.find((m) => m.role === "captain")!.email = normalizeEmail(user.email)
-  assertNoDuplicateEmails(members)
+  assertRosterEmails(members)
 
   let result: { teamId: string; invites: { invitee_email: string; token: string }[]; teamName: string }
   try {
@@ -175,12 +188,12 @@ export async function registerTeam(
       for (const m of members) {
         const isCaptain = m.role === "captain"
         const { rows } = await db.query<{ id: string }>(
-          `insert into team_members (team_id, user_id, role, full_name, date_of_birth, handle, phone, member_email, age_exception, age_exception_note)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+          `insert into team_members (team_id, user_id, role, full_name, date_of_birth, handle, phone, member_email, age_exception, age_exception_note, guardian_email)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
           [team.id, isCaptain ? user.id : null, m.role, m.full_name, m.date_of_birth, m.handle || null, m.phone || null, m.email || null,
-           m.age_exception_note ? "requested" : null, m.age_exception_note || null]
+           m.age_exception_note ? "requested" : null, m.age_exception_note || null, m.guardian_email]
         )
-        if (!isCaptain && m.email) targets.push({ team_member_id: rows[0].id, email: m.email })
+        if (!isCaptain && m.email && !m.guardian_email) targets.push({ team_member_id: rows[0].id, email: m.email })
       }
       const invites = await insertInvites(db, team, user.id, targets)
       return { teamId: team.id, invites, teamName: teamRows[0].name }
@@ -196,9 +209,12 @@ export async function registerTeam(
     throw err
   }
 
-  await sendEmailsPaced(
-    result.invites.map((inv) => ({ to: inv.invitee_email, ...inviteEmail(result.teamName, normalizeEmail(user.email), inv.token) }))
-  )
+  await sendEmailsPaced([
+    ...result.invites.map((inv) => ({ to: inv.invitee_email, ...inviteEmail(result.teamName, normalizeEmail(user.email), inv.token) })),
+    ...members
+      .filter((m) => m.guardian_email)
+      .map((m) => ({ to: m.email, ...guardianNoticeEmail(result.teamName, comp.title, m.full_name, normalizeEmail(user.email)) })),
+  ])
   await notifyAdmins({ teamId: result.teamId, teamName: result.teamName, comp, captainEmail: user.email, members })
 
   return { teamId: result.teamId, invitesCount: result.invites.length }
@@ -261,41 +277,42 @@ export async function addRosterMembers(
   if (!Array.isArray(input) || !input.length) throw new UserError("Add at least one member.")
   if (input.length > MAX_TEAM_SIZE) throw new UserError(`A team can have at most ${MAX_TEAM_SIZE} members.`)
 
-  const { team, invites, members } = await withTransaction(async (db) => {
+  const { team, invites, members, competitionTitle } = await withTransaction(async (db) => {
     const team = await loadCaptainTeam(teamId, user.id, db)
     const rule = await competitionAgeRule(team.competition_id, db)
     const members = input.map((m, i) => cleanMember(m, input.length > 1 ? `Teammate ${i + 1}` : "Teammate", "member", rule))
-    assertNoDuplicateEmails(members)
     const { rows: countRows } = await db.query<{ n: string }>(`select count(*) n from team_members where team_id = $1`, [team.id])
     const remaining = Math.max(0, MAX_TEAM_SIZE - Number(countRows[0].n))
     if (remaining === 0) throw new UserError(`Team is already full (max ${MAX_TEAM_SIZE}).`)
     if (members.length > remaining) throw new UserError(`Only ${remaining} slot(s) left on this team.`)
 
-    const emails = members.map((m) => m.email).filter(Boolean)
-    if (emails.length) {
-      const { rows } = await db.query(
-        `select 1 from team_members where team_id = $1 and lower(member_email) = any($2) limit 1`,
-        [team.id, emails]
-      )
-      if (rows.length) throw new UserError("One or more of those emails are already on this team’s roster.")
-    }
+    // Check the new players together with everyone already on the roster.
+    const { rows: existing } = await db.query<{ email: string; guardian_email: boolean }>(
+      `select lower(member_email) as email, guardian_email from team_members where team_id = $1 and member_email is not null`,
+      [team.id]
+    )
+    assertRosterEmails([...existing, ...members])
 
     const targets: { team_member_id: string; email: string }[] = []
     for (const m of members) {
       const { rows } = await db.query<{ id: string }>(
-        `insert into team_members (team_id, user_id, role, full_name, date_of_birth, handle, phone, member_email, age_exception, age_exception_note)
-         values ($1, null, 'member', $2, $3, $4, $5, $6, $7, $8) returning id`,
+        `insert into team_members (team_id, user_id, role, full_name, date_of_birth, handle, phone, member_email, age_exception, age_exception_note, guardian_email)
+         values ($1, null, 'member', $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
         [team.id, m.full_name, m.date_of_birth, m.handle || null, m.phone || null, m.email || null,
-         m.age_exception_note ? "requested" : null, m.age_exception_note || null]
+         m.age_exception_note ? "requested" : null, m.age_exception_note || null, m.guardian_email]
       )
-      if (m.email) targets.push({ team_member_id: rows[0].id, email: m.email })
+      if (m.email && !m.guardian_email) targets.push({ team_member_id: rows[0].id, email: m.email })
     }
-    return { team, members, invites: await insertInvites(db, team, user.id, targets) }
+    const { rows: compRows } = await db.query<{ title: string }>(`select title from competitions where id = $1`, [team.competition_id])
+    return { team, members, competitionTitle: compRows[0]?.title ?? "", invites: await insertInvites(db, team, user.id, targets) }
   })
 
-  await sendEmailsPaced(
-    invites.map((inv) => ({ to: inv.invitee_email, ...inviteEmail(team.name, normalizeEmail(user.email), inv.token) }))
-  )
+  await sendEmailsPaced([
+    ...invites.map((inv) => ({ to: inv.invitee_email, ...inviteEmail(team.name, normalizeEmail(user.email), inv.token) })),
+    ...members
+      .filter((m) => m.guardian_email)
+      .map((m) => ({ to: m.email, ...guardianNoticeEmail(team.name, competitionTitle, m.full_name, normalizeEmail(user.email)) })),
+  ])
   revalidateTeamPaths()
   return { added: members.length, invitesCount: invites.length }
 }
@@ -347,7 +364,7 @@ export async function acceptInvite(user: SessionUser, token: string): Promise<{ 
     if (!slot && inviteTo) {
       slot = (await db.query<{ id: string; user_id: string | null }>(
         `select id, user_id from team_members
-          where team_id = $1 and lower(member_email) = $2
+          where team_id = $1 and lower(member_email) = $2 and not guardian_email
           order by created_at limit 1 for update`,
         [inv.team_id, inviteTo]
       )).rows[0]

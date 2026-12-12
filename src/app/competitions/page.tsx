@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { query } from '@/lib/db'
 import { formatDate } from '@/lib/tz'
 import { Button } from '@/components/ui/button'
+import { locationLabel, type CompetitionLocation } from '@/lib/location'
 
 export const metadata: Metadata = { title: 'Competitions' }
 export const dynamic = 'force-dynamic'
@@ -16,13 +17,14 @@ type Competition = {
   registration_closes: Date | null
   start_at: Date | null
   end_at: Date | null
-}
+} & CompetitionLocation
 
 export default async function CompetitionsPage() {
   let competitions: Competition[]
   try {
     competitions = await query<Competition>(
-      `select id, title, description, registration_opens, registration_closes, start_at, end_at
+      `select id, title, description, registration_opens, registration_closes, start_at, end_at,
+              location_type, venue_name, address_line, city, postal_code, location_notes
          from competitions order by start_at nulls last`
     )
   } catch (error) {
@@ -56,12 +58,15 @@ export default async function CompetitionsPage() {
                 : 'Registration Closed'
               : 'Registration Open'
 
+          const where = locationLabel(comp)
+
           return (
             <li
               key={comp.id}
               className="border rounded-lg p-5 bg-card shadow-sm hover:shadow-md transition"
             >
               <h2 className="text-xl font-semibold">{comp.title}</h2>
+              {where && <p className="mt-1 text-sm font-medium">{where}</p>}
               <p className="text-sm text-muted-foreground mt-1">
                 {comp.description || 'No description yet.'}
               </p>

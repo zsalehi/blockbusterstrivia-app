@@ -37,6 +37,12 @@ services:
       EMAIL_FROM: ${EMAIL_FROM:-BlockBusters <noreply@blockbusterstrivia.com>}
       REGISTRATION_NOTIFY_TO: ${REGISTRATION_NOTIFY_TO:-info@blockbusterstrivia.com}
       EMAIL_CONSOLE: ${EMAIL_CONSOLE:-false}
+      # Square payments (paid competitions). SQUARE_ENV is sandbox or production.
+      SQUARE_ENV: ${SQUARE_ENV:-sandbox}
+      SQUARE_APPLICATION_ID: ${SQUARE_APPLICATION_ID:-}
+      SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
+      SQUARE_LOCATION_ID: ${SQUARE_LOCATION_ID:-}
+      SQUARE_WEBHOOK_SIGNATURE_KEY: ${SQUARE_WEBHOOK_SIGNATURE_KEY:-}
 
   caddy:
     image: caddy:2-alpine

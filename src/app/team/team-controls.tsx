@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Input } from '@/components/ui/input'
-import { AgeFields, EmailInput, exceptionReasonFor, FullNameInput, PhoneInput, type AgeException } from '@/components/checked-input'
+import { AgeFields, EmailInput, exceptionReasonFor, FullNameInput, GuardianEmailToggle, guardianEmailFor, PhoneInput, type AgeException } from '@/components/checked-input'
 import { checkMember, type AgeRule } from '@/lib/validation'
 
 function useAction() {
@@ -134,8 +134,8 @@ export function LogoForm({ teamId, initialUrl }: { teamId: string; initialUrl: s
   )
 }
 
-type Mate = { full_name: string; date_of_birth: string; email: string; phone: string; exception: AgeException }
-const blank: Mate = { full_name: '', date_of_birth: '', email: '', phone: '', exception: { requested: false, reason: '' } }
+type Mate = { full_name: string; date_of_birth: string; email: string; phone: string; exception: AgeException; guardian: boolean }
+const blank: Mate = { full_name: '', date_of_birth: '', email: '', phone: '', exception: { requested: false, reason: '' }, guardian: false }
 
 export function AddMembersForm({ teamId, slotsLeft, ageRule }: { teamId: string; slotsLeft: number; ageRule: AgeRule }) {
   const [mates, setMates] = useState<Mate[]>([{ ...blank }])
@@ -148,11 +148,15 @@ export function AddMembersForm({ teamId, slotsLeft, ageRule }: { teamId: string;
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault()
-        const payload = mates.map(({ exception, ...m }) => ({ ...m, age_exception_reason: exceptionReasonFor(m.date_of_birth, ageRule, exception) }))
+        const payload = mates.map(({ exception, guardian, ...m }) => ({
+          ...m,
+          age_exception_reason: exceptionReasonFor(m.date_of_birth, ageRule, exception),
+          guardian_email: guardianEmailFor(m.date_of_birth, ageRule, guardian),
+        }))
         const bad = payload.map((m, i) => checkMember(m, mates.length > 1 ? `Teammate ${i + 1}` : 'Teammate', ageRule)).find((r) => !r.ok)
         setProblem(bad && !bad.ok ? bad.error : null)
         if (bad) return
-        run(() => addMembersAction(teamId, payload), 'Added. Invites are on their way.', () => setMates([{ ...blank }]))
+        run(() => addMembersAction(teamId, payload), 'Added. Invites and parent notices are on their way.', () => setMates([{ ...blank }]))
       }}
     >
       {mates.map((m, i) => (
@@ -166,7 +170,10 @@ export function AddMembersForm({ teamId, slotsLeft, ageRule }: { teamId: string;
             exception={m.exception}
             onExceptionChange={(x) => set(i, { exception: x })}
           />
-          <EmailInput placeholder="Email (to send the invite)" value={m.email} onChange={(e) => set(i, { email: e.target.value })} onCleanValue={(v) => set(i, { email: v })} />
+          <div className="space-y-2">
+            <EmailInput required placeholder="Email (each player needs their own)" value={m.email} onChange={(e) => set(i, { email: e.target.value })} onCleanValue={(v) => set(i, { email: v })} />
+            <GuardianEmailToggle dob={m.date_of_birth} rule={ageRule} checked={m.guardian} onChange={(v) => set(i, { guardian: v })} />
+          </div>
           <PhoneInput placeholder="Phone" value={m.phone} onChange={(e) => set(i, { phone: e.target.value })} onCleanValue={(v) => set(i, { phone: v })} />
         </div>
       ))}

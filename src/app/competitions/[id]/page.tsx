@@ -8,6 +8,7 @@ import { isRegistrationOpen } from '@/lib/competition'
 import { PageHeader } from '@/components/page-header'
 import { TeamLogo } from '@/components/team-logo'
 import { Button } from '@/components/ui/button'
+import { formatAddress, mapsUrl, type CompetitionLocation } from '@/lib/location'
 
 export const metadata: Metadata = { title: 'Competition' }
 export const dynamic = 'force-dynamic'
@@ -20,14 +21,15 @@ type Competition = {
   registration_closes: Date | null
   start_at: Date | null
   end_at: Date | null
-}
+} & CompetitionLocation
 
 export default async function CompetitionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
 
   const comp = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
     ? await queryOne<Competition>(
-        `select id, title, description, registration_opens, registration_closes, start_at, end_at
+        `select id, title, description, registration_opens, registration_closes, start_at, end_at,
+                location_type, venue_name, address_line, city, postal_code, location_notes
            from competitions where id = $1`,
         [id]
       )
@@ -46,6 +48,9 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
       )
     : null
   const open = isRegistrationOpen(comp)
+  const address = formatAddress(comp)
+  const maps = mapsUrl(comp)
+  const hasLocation = comp.location_type === 'online' || comp.venue_name || address
 
   return (
     <>
@@ -73,6 +78,26 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
             </Button>
           ) : null}
         </div>
+
+        {hasLocation && (
+          <section aria-labelledby="location-heading" className="rounded-xl border bg-card p-5">
+            <h2 id="location-heading" className="mb-2 font-display text-xl font-semibold">Location</h2>
+            {comp.location_type === 'online' ? (
+              <p className="font-medium">Online</p>
+            ) : (
+              <address className="not-italic">
+                {comp.venue_name && <p className="font-medium">{comp.venue_name}</p>}
+                {address && <p className="text-muted-foreground">{address}</p>}
+              </address>
+            )}
+            {comp.location_notes && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{comp.location_notes}</p>}
+            {maps && (
+              <Button asChild variant="outline" size="sm" className="mt-3">
+                <a href={maps} target="_blank" rel="noopener noreferrer">Open in Maps</a>
+              </Button>
+            )}
+          </section>
+        )}
 
         <section>
           <h2 className="mb-3 font-display text-xl font-semibold">
