@@ -9,7 +9,6 @@ import { PageHeader } from '@/components/page-header'
 import { TeamLogo } from '@/components/team-logo'
 import { Button } from '@/components/ui/button'
 import { formatAddress, mapsUrl, type CompetitionLocation } from '@/lib/location'
-import { formatMoney, isPaid, paymentModeLabel, type CompetitionPayment } from '@/lib/payment-rules'
 
 export const metadata: Metadata = { title: 'Competition' }
 export const dynamic = 'force-dynamic'
@@ -24,7 +23,7 @@ type Competition = {
   end_at: Date | null
   rules_text: string | null
   rules_url: string | null
-} & CompetitionLocation & CompetitionPayment
+} & CompetitionLocation
 
 export default async function CompetitionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -33,8 +32,7 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
     ? await queryOne<Competition>(
         `select id, title, description, registration_opens, registration_closes, start_at, end_at,
                 location_type, venue_name, address_line, city, postal_code, location_notes,
-                rules_text, rules_url,
-                payment_mode, payment_min_cents, payment_suggested_cents, payment_purpose
+                rules_text, rules_url
            from competitions where id = $1`,
         [id]
       )
@@ -87,17 +85,6 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
             </Button>
           ) : null}
         </div>
-
-        {isPaid(comp) && comp.payment_min_cents && (
-          <section aria-labelledby="entry-heading" className="rounded-xl border bg-card p-5">
-            <h2 id="entry-heading" className="mb-2 font-display text-xl font-semibold">{paymentModeLabel(comp.payment_mode)}</h2>
-            <p>
-              Each team pays at least <b>{formatMoney(comp.payment_min_cents)}</b> when registering
-              {comp.payment_mode === 'donation' ? ', and can give more if they like.' : '.'}
-            </p>
-            {comp.payment_purpose && <p className="mt-2 text-sm text-muted-foreground">{comp.payment_purpose}</p>}
-          </section>
-        )}
 
         {days.length > 0 && (
           <section aria-labelledby="dates-heading" className="rounded-xl border bg-card p-5">

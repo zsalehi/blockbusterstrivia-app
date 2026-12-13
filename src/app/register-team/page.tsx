@@ -8,11 +8,12 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { RegisterTeamForm } from './register-team-form'
 import { ageRuleFor, ageRuleText } from '@/lib/validation'
+import { HOLD_MINUTES, formatMoney, isPaid, paymentModeLabel, type CompetitionPayment } from '@/lib/payment-rules'
 
 export const metadata: Metadata = { title: 'Register your team' }
 export const dynamic = 'force-dynamic'
 
-type Comp = { id: string; title: string; min_age: number | null; max_age: number | null; start_at: Date | null; registration_opens: Date | null; registration_closes: Date | null }
+type Comp = { id: string; title: string; min_age: number | null; max_age: number | null; start_at: Date | null; registration_opens: Date | null; registration_closes: Date | null } & CompetitionPayment
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export default async function RegisterTeamPage({
@@ -28,7 +29,9 @@ export default async function RegisterTeamPage({
 
   const comps = (
     await query<Comp>(
-      `select id, title, min_age, max_age, start_at, registration_opens, registration_closes from competitions order by start_at nulls last`
+      `select id, title, min_age, max_age, start_at, registration_opens, registration_closes,
+              payment_mode, payment_min_cents, payment_suggested_cents, payment_purpose
+         from competitions order by start_at nulls last`
     )
   ).filter((c) => isRegistrationOpen(c))
 
@@ -82,7 +85,17 @@ export default async function RegisterTeamPage({
         title="Register your team"
         lead={`You’re the captain. Add your teammates (2 to 4 players in total) and we’ll email each of them an invite to join.${ageNote}`}
       />
-      <div className="mx-auto max-w-3xl px-4 py-10">
+      <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
+        {isPaid(chosen) && chosen.payment_min_cents && (
+          <section aria-labelledby="entry-heading" className="rounded-xl border bg-card p-5">
+            <h2 id="entry-heading" className="mb-2 font-display text-xl font-semibold">{paymentModeLabel(chosen.payment_mode)}</h2>
+            <p>
+              After you save your team, you’ll pay at least <b>{formatMoney(chosen.payment_min_cents)}</b> to finish registering
+              {chosen.payment_mode === 'donation' ? ', and you can give more if you like.' : '.'} Your spot is held for {HOLD_MINUTES} minutes while you pay.
+            </p>
+            {chosen.payment_purpose && <p className="mt-2 text-sm text-muted-foreground">{chosen.payment_purpose}</p>}
+          </section>
+        )}
         <RegisterTeamForm
           competitionId={chosen.id}
           ageRule={ageRule}
