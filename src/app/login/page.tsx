@@ -20,6 +20,7 @@ export default async function LoginPage({
       <LoginForm
         next={safeNext(next)}
         initialError={error ? 'That login link is invalid or has expired. Please request a new one.' : undefined}
+        turnstileSiteKey={process.env.TURNSTILE_SITE_KEY || undefined}
       />
     </div>
   )
