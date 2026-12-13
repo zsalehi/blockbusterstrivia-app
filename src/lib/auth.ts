@@ -60,7 +60,16 @@ export const auth = betterAuth({
     // Bot check on the login form (Cloudflare Turnstile). Off until TURNSTILE_SECRET_KEY is set.
     // Without it, bots used the form to email login links to strangers' addresses.
     ...(process.env.TURNSTILE_SECRET_KEY
-      ? [captcha({ provider: "cloudflare-turnstile", secretKey: process.env.TURNSTILE_SECRET_KEY, endpoints: ["/sign-in/magic-link"] })]
+      ? [
+          captcha({
+            provider: "cloudflare-turnstile",
+            secretKey: process.env.TURNSTILE_SECRET_KEY,
+            endpoints: ["/sign-in/magic-link"],
+            // Reject tokens minted for another action or on another site using the same widget.
+            expectedAction: "login",
+            allowedHostnames: [new URL(siteUrl).hostname],
+          }),
+        ]
       : []),
     nextCookies(),
   ],

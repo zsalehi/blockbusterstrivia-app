@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { createOrganizationAction, deleteOrganizationAction, setPlatformRoleAction } from './actions'
+import { createOrganizationAction, deleteOrganizationAction, deleteUserAction, purgeUnusedUsersAction, setPlatformRoleAction } from './actions'
 import { Status, useAction } from '@/components/action-ui'
 import { Button } from '@/components/ui/button'
 import { ConfirmButton } from '@/components/confirm-button'
@@ -101,6 +101,45 @@ export function RoleButton({ userId, name, isAdmin }: { userId: string; name: st
         {isAdmin ? 'Remove admin' : 'Make admin'}
       </ConfirmButton>
       <Status error={error} done={null} />
+    </div>
+  )
+}
+
+export function DeleteUserButton({ userId, email }: { userId: string; email: string }) {
+  const { pending, error, run } = useAction()
+  return (
+    <div className="flex items-center gap-2">
+      <ConfirmButton
+        variant="ghost"
+        size="sm"
+        disabled={pending}
+        message={`Delete the account ${email}? Their login, sessions and profile are removed. This can't be undone. If it's a real person, they can log in again later and get a fresh account.`}
+        confirmLabel="Delete account"
+        onConfirm={() => run(() => deleteUserAction(userId))}
+      >
+        Delete
+      </ConfirmButton>
+      <Status error={error} done={null} />
+    </div>
+  )
+}
+
+export function PurgeUnusedButton({ count }: { count: number }) {
+  const { pending, error, done, run } = useAction()
+  if (!count) return null
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <ConfirmButton
+        variant="destructive"
+        size="sm"
+        disabled={pending}
+        message={`Delete all ${count} unused accounts? Only accounts with no team, no organization, no admin role, no profile details and older than 24 hours are removed. This can't be undone.`}
+        confirmLabel={`Delete ${count} accounts`}
+        onConfirm={() => run(() => purgeUnusedUsersAction(), { done: 'Unused accounts deleted.' })}
+      >
+        Delete all {count} unused
+      </ConfirmButton>
+      <Status error={error} done={done} />
     </div>
   )
 }

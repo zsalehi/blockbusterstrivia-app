@@ -4,6 +4,8 @@ import { run } from '@/lib/action'
 import {
   createOrganization,
   deleteOrganization,
+  deleteUser,
+  purgeUnusedUsers,
   setPlatformRole,
   type OrgInput,
 } from '@/lib/portal-service'
@@ -24,6 +26,17 @@ export async function setPlatformRoleAction(userId: string, role: 'admin' | 'pla
     await setPlatformRole(user, userId, role)
     return {}
   })
+}
+
+export async function deleteUserAction(userId: string) {
+  return run(async (user) => {
+    await deleteUser(user, userId)
+    return {}
+  })
+}
+
+export async function purgeUnusedUsersAction() {
+  return run(async (user) => ({ deleted: await purgeUnusedUsers(user) }))
 }
 
 export async function acceptOverCapacityTeamAction(teamId: string) {

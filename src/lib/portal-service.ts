@@ -1,4 +1,5 @@
 import "server-only"
+import type { PoolClient } from "pg"
 import { revalidatePath } from "next/cache"
 import { isUniqueViolation, query, queryOne, withTransaction } from "./db"
 import {
@@ -152,6 +153,78 @@ export async function setPlatformRole(actor: SessionUser, userId: string, role: 
   const res = await query<{ id: string }>(`update profiles set role = $2 where id = $1 returning id`, [userId, role])
   if (!res.length) throw new UserError("User not found.")
   await audit(actor, "user.set_role", userId, role)
+}
+
+// ---------- user accounts ----------
+
+// Why an account can't be deleted, or null if it can. Deleting a "user" row cascades:
+// it would silently drop the person from rosters (team_members.user_id is on delete cascade)
+// and leave teams without a captain, so linked accounts must be unlinked by hand first.
+export const USER_BLOCKER_SQL = `case
+    when coalesce(p.role, 'player') in ('admin', 'organizer') then 'Platform admin or organizer'
+    when exists (select 1 from teams t where t.captain_user_id = u.id) then 'Captain of a team'
+    when exists (select 1 from team_members tm where tm.user_id = u.id) then 'On a team roster'
+    when exists (select 1 from organization_members om where om.user_id = u.id) then 'Member of an organization'
+  end`
+
+// "Unused": nothing links to it, no profile details were ever filled in, and it is over a day old,
+// so a real person who is mid-registration is never caught. Deleting one loses nothing: if a real
+// person owns that email, their next login simply creates a fresh account.
+export const UNUSED_USER_SQL = `(${USER_BLOCKER_SQL}) is null
+    and p.full_name is null and p.phone is null and p.date_of_birth is null
+    and u."createdAt" < now() - interval '24 hours'`
+
+async function deleteUserRows(db: PoolClient, ids: string[], emails: string[]) {
+  // Unused magic links for these emails (value is JSON holding the email).
+  for (const email of emails) {
+    await db.query(
+      `delete from verification where strpos(value, '"type":"magic-link"') > 0 and strpos(lower(value), $1) > 0`,
+      [`"email":${JSON.stringify(email.toLowerCase())}`]
+    )
+  }
+  // Sessions, accounts and profiles cascade from "user".
+  await db.query(`delete from "user" where id = any($1::uuid[])`, [ids])
+}
+
+export async function deleteUser(actor: SessionUser, userId: string) {
+  await assertAdmin(actor)
+  if (!isUuid(userId)) throw new UserError("User not found.")
+  if (userId === actor.id) throw new UserError("You can’t delete your own account here.")
+  const email = await withTransaction(async (db) => {
+    const { rows: [row] } = await db.query<{ email: string; blocker: string | null }>(
+      `select u.email, ${USER_BLOCKER_SQL} as blocker
+         from "user" u left join profiles p on p.id = u.id
+        where u.id = $1 for update of u`,
+      [userId]
+    )
+    if (!row) throw new UserError("User not found.")
+    if (row.blocker) throw new UserError(`Can’t delete: ${row.blocker.toLowerCase()}. Remove that first.`)
+    await deleteUserRows(db, [userId], [row.email])
+    return row.email
+  })
+  await audit(actor, "user.delete", userId, email)
+  revalidatePath("/admin/users")
+}
+
+// Deletes every unused account. The rule is re-checked here in one statement, so the
+// list the admin saw can't be stale or tampered with.
+export async function purgeUnusedUsers(actor: SessionUser): Promise<number> {
+  await assertAdmin(actor)
+  const deleted = await withTransaction(async (db) => {
+    const { rows } = await db.query<{ id: string; email: string }>(
+      `select u.id, u.email from "user" u left join profiles p on p.id = u.id
+        where u.id <> $1 and ${UNUSED_USER_SQL}
+        for update of u`,
+      [actor.id]
+    )
+    if (rows.length) await deleteUserRows(db, rows.map((r) => r.id), rows.map((r) => r.email))
+    return rows
+  })
+  if (deleted.length) {
+    await audit(actor, "user.purge_unused", `${deleted.length} accounts`, deleted.map((r) => r.email).join(", ").slice(0, 2000))
+  }
+  revalidatePath("/admin/users")
+  return deleted.length
 }
 
 // ---------- competitions ----------
