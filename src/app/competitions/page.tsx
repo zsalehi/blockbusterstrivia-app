@@ -4,7 +4,6 @@ import { query } from '@/lib/db'
 import { formatDate } from '@/lib/tz'
 import { PageHeader } from '@/components/page-header'
 import { locationLabel, type CompetitionLocation } from '@/lib/location'
-import { formatMoney, paymentModeLabel, type PaymentMode } from '@/lib/payment-rules'
 import { cn } from '@/lib/utils'
 
 export const metadata: Metadata = {
@@ -24,8 +23,6 @@ type Row = {
   registration_opens: Date | null
   registration: Registration
   is_past: boolean
-  payment_mode: PaymentMode
-  payment_min_cents: number | null
   org_id: string | null
   org_name: string | null
   org_description: string | null
@@ -37,7 +34,6 @@ type OrgGroup = { id: string; name: string; description: string | null; competit
 const SQL = `
   select c.id, c.title, c.description, c.start_at, c.end_at, c.registration_opens,
          c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes,
-         c.payment_mode, c.payment_min_cents,
          case
            when c.registration_opens is null or c.registration_closes is null then 'open'
            when now() < c.registration_opens then 'soon'
@@ -73,7 +69,6 @@ function groupByOrg(rows: Row[]): OrgGroup[] {
 function CompetitionCard({ c }: { c: Row }) {
   const where = locationLabel(c)
   const reg = REG_LABEL[c.registration]
-  const paid = c.payment_mode !== 'free' && c.payment_min_cents
   return (
     <li>
       <Link
@@ -84,11 +79,6 @@ function CompetitionCard({ c }: { c: Row }) {
           <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-medium', reg.tone)}>
             {c.registration === 'soon' && c.registration_opens ? `Opens ${formatDate(c.registration_opens)}` : reg.text}
           </span>
-          {paid && (
-            <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
-              {paymentModeLabel(c.payment_mode)} from {formatMoney(c.payment_min_cents!)}
-            </span>
-          )}
         </div>
         <h3 className="mt-3 text-xl font-semibold group-hover:text-primary">{c.title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
