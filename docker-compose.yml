@@ -35,7 +35,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GOOGLE_REFRESH_TOKEN: ${GOOGLE_REFRESH_TOKEN:-}
       EMAIL_FROM: ${EMAIL_FROM:-BlockBusters <noreply@blockbusterstrivia.com>}
-      REGISTRATION_NOTIFY_TO: ${REGISTRATION_NOTIFY_TO:-info@blockbusterstrivia.com}
+      REGISTRATION_NOTIFY_TO: ${REGISTRATION_NOTIFY_TO:-team@blockbusterstrivia.com}
       EMAIL_CONSOLE: ${EMAIL_CONSOLE:-false}
       # Square payments (paid competitions). SQUARE_ENV is sandbox or production.
       SQUARE_ENV: ${SQUARE_ENV:-sandbox}

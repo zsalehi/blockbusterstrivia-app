@@ -1,4 +1,5 @@
 import "server-only"
+import { ADMIN_CONTACT_EMAIL } from "./contact"
 import type { PoolClient } from "pg"
 import { revalidatePath } from "next/cache"
 import { query, withTransaction } from "./db"
@@ -54,7 +55,7 @@ export async function startCheckout(
   teamId: string,
   input: { amountCents: number; confirmed?: boolean }
 ): Promise<{ url: string }> {
-  if (!squareConfigured()) throw new UserError("Online payment isn’t set up yet. Please contact the organizers.")
+  if (!squareConfigured()) throw new UserError(`Online payment isn’t set up yet. Please email ${ADMIN_CONTACT_EMAIL}.`)
 
   const prepared = await withTransaction(async (db) => {
     const team = (await db.query<CheckoutTeam>(
@@ -84,7 +85,7 @@ export async function startCheckout(
     if (!holdActive) {
       if (!isRegistrationOpen(team)) throw new UserError("Registration has closed, and your team’s hold ran out before payment.")
       if (team.max_teams !== null && (await spotsTaken(db, team.competition_id, team.id)) >= team.max_teams) {
-        throw new UserError("Sorry, the competition filled up after your hold ran out. Contact the organizers if you think this is wrong.")
+        throw new UserError(`Sorry, the competition filled up after your hold ran out. Email ${ADMIN_CONTACT_EMAIL} if you think this is wrong.`)
       }
     }
     // Every checkout attempt gets a fresh 60-minute hold (or keeps the current one if it's longer).
@@ -144,7 +145,7 @@ export async function cancelUnpaidTeam(user: SessionUser, teamId: string): Promi
     if (!team) throw new UserError("Team not found.")
     if (team.captain_user_id !== user.id) throw new UserError("Only the team captain can do that.")
     if (team.payment_status !== "awaiting_payment") {
-      throw new UserError("Paid teams can’t be withdrawn here. Contact the organizer or a platform admin.")
+      throw new UserError(`Paid teams can’t be withdrawn here. Contact the organizer or email ${ADMIN_CONTACT_EMAIL}.`)
     }
     const { rows } = await db.query<{ square_payment_link_id: string | null }>(
       `update payments set status = 'canceled' where team_id = $1 and status = 'pending' returning square_payment_link_id`,

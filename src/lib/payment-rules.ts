@@ -1,3 +1,4 @@
+import { ADMIN_CONTACT_EMAIL } from "./contact"
 // Payment rules shared by the browser and the server (no server-only imports).
 // The browser uses them for instant feedback; the server always re-checks.
 
@@ -60,5 +61,5 @@ export function paymentModeLabel(mode: PaymentMode): string {
 export function refundPolicyText(mode: PaymentMode): string {
   return mode === "donation"
     ? "This is a donation and can’t be refunded."
-    : "Entry fees are refunded if an organizer removes your team or the competition is cancelled. Teams can’t withdraw themselves; contact the organizer."
+    : `Entry fees are refunded if an organizer removes your team or the competition is cancelled. Teams can’t withdraw themselves; contact the organizer or ${ADMIN_CONTACT_EMAIL}.`
 }

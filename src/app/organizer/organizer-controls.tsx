@@ -1,5 +1,6 @@
 'use client'
 
+import { ADMIN_CONTACT_EMAIL } from '@/lib/contact'
 import { useState } from 'react'
 import {
   addOrgMemberAction,
@@ -240,7 +241,7 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
         </fieldset>
       ) : values && values.payment_mode !== 'free' ? (
         <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-          Payment: {paymentModeLabel(values.payment_mode)}, from {formatMoney(values.payment_min_cents ?? 0)} per team. Only a platform admin can change this.
+          Payment: {paymentModeLabel(values.payment_mode)}, from {formatMoney(values.payment_min_cents ?? 0)} per team. Only a platform admin can change this: email {ADMIN_CONTACT_EMAIL}.
         </p>
       ) : null}
       <p className="text-xs text-muted-foreground">

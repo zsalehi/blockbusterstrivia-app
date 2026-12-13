@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { ADMIN_CONTACT_EMAIL } from '@/lib/contact'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { getSessionUser } from '@/lib/session'
@@ -136,12 +137,18 @@ export default async function TeamPage({
           <p className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm">
             {paid || registered ? 'Payment received. You’re registered, and your teammates’ invites are on their way. ' : ''}
             Paid {formatMoney(team.paid_cents)} ({paymentModeLabel(team.payment_mode).toLowerCase()}).
-            {isCaptain && ' To withdraw your team, contact the organizer or a platform admin.'}
+            {isCaptain && (
+              <>
+                {' '}To withdraw your team, contact the organizer or email{' '}
+                <a href={`mailto:${ADMIN_CONTACT_EMAIL}`} className="text-primary hover:underline">{ADMIN_CONTACT_EMAIL}</a>.
+              </>
+            )}
           </p>
         )}
         {team.payment_status === 'paid_over_capacity' && (
           <p className="rounded-lg border border-brand-yellow/40 bg-brand-yellow/10 p-4 text-sm">
-            We received your payment of {formatMoney(team.paid_cents)}, but the competition filled up after your hold ran out. An organizer will be in touch to either confirm your spot or arrange a refund.
+            We received your payment of {formatMoney(team.paid_cents)}, but the competition filled up after your hold ran out. An organizer will be in touch to either confirm your spot or arrange a refund. Questions? Email{' '}
+            <a href={`mailto:${ADMIN_CONTACT_EMAIL}`} className="text-primary hover:underline">{ADMIN_CONTACT_EMAIL}</a>.
           </p>
         )}
 

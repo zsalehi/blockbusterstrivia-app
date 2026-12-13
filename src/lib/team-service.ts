@@ -1,4 +1,5 @@
 import "server-only"
+import { ADMIN_CONTACT_EMAIL } from "./contact"
 import crypto from "node:crypto"
 import type { PoolClient } from "pg"
 import { revalidatePath } from "next/cache"
@@ -75,7 +76,7 @@ function guardianNoticeEmail(teamName: string, competitionTitle: string, playerN
       `${captainEmail || "A team captain"} added ${playerName} to the team “${teamName}” for ${competitionTitle} at BlockBusters Trivia, and listed this email as their parent or guardian’s.`,
       "View competitions",
       `${siteUrl}/competitions`,
-      { note: "Your child doesn’t need to accept an invite or make an account. If this wasn’t expected, contact the team captain or reply to this email." }
+      { note: `Nothing to do on your end: no account or invite is needed. Not expecting this? Contact the team captain or email ${ADMIN_CONTACT_EMAIL}.` }
     ),
   }
 }
@@ -337,7 +338,7 @@ export async function notifyAdmins(opts: {
   members: CleanMember[]
   paidNote?: string
 }) {
-  const to = (process.env.REGISTRATION_NOTIFY_TO ?? "info@blockbusterstrivia.com")
+  const to = (process.env.REGISTRATION_NOTIFY_TO || ADMIN_CONTACT_EMAIL)
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean)
