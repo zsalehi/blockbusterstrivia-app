@@ -97,8 +97,9 @@ function finish(state: Extract<BlockState, { phase: "answer" }>, steps: Step[], 
 // ---------- the board ----------
 
 // Hexagons with flat tops, columns stepping right, odd columns dropped half a hex (same lattice as the logo).
-export const BOARD_COLS = 5
-export const BOARD_ROWS = 4
+// Real competitions use 3×3 or 5×5 boards; the demo uses 3×3.
+export const BOARD_COLS = 3
+export const BOARD_ROWS = 3
 
 export type Cell = { col: number; row: number }
 
@@ -143,13 +144,9 @@ export function leftToRightPath(owned: Set<number>): number[] | null {
 
 /** A short finished game for the replay: red ends up joining left to right. */
 export const REPLAY: { block: number; side: Side }[] = [
-  { block: 8, side: "player" },
-  { block: 3, side: "computer" },
-  { block: 7, side: "player" },
-  { block: 13, side: "computer" },
-  { block: 6, side: "player" },
-  { block: 9, side: "computer" },
+  { block: 5, side: "player" },
+  { block: 2, side: "computer" },
   { block: 4, side: "player" },
-  { block: 18, side: "computer" },
-  { block: 10, side: "player" },
+  { block: 6, side: "computer" },
+  { block: 9, side: "player" },
 ]

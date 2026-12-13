@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 const RULES: { title: string; body: React.ReactNode }[] = [
   {
     title: 'The goal',
-    body: 'Build a connected path of your colour across the board by answering questions correctly. The first team to join its sides of the board wins the game.',
+    body: 'Build a connected path of your colour across the board by answering questions correctly. The first team to join its sides of the board wins the game. Boards are 3 by 3 or 5 by 5, depending on the competition.',
   },
   {
     title: 'Buzzing in',

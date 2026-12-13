@@ -195,7 +195,7 @@ export function DemoGame() {
   return (
     <div className="grid gap-8 rounded-2xl border bg-card p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-start">
       {/* Board */}
-      <div className="relative mx-auto w-full max-w-md">
+      <div className="relative mx-auto w-full max-w-xs sm:max-w-sm">
         <svg viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`} className="h-auto w-full" aria-hidden>
           {CELLS.map((c) => {
             const owner = owners.get(c.n)
