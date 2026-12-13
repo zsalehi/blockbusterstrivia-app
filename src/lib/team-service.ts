@@ -105,6 +105,16 @@ async function loadCaptainTeam(teamId: string, userId: string, db?: PoolClient) 
   return team
 }
 
+// Rosters lock when registration closes: no adding or removing players after that.
+// Competitions with no closing date (always open) never lock.
+async function assertRosterOpen(competitionId: string, db?: PoolClient) {
+  const sql = `select coalesce(registration_closes <= now(), false) as locked from competitions where id = $1`
+  const row = db ? (await db.query<{ locked: boolean }>(sql, [competitionId])).rows[0] : await queryOne<{ locked: boolean }>(sql, [competitionId])
+  if (row?.locked) {
+    throw new UserError(`Registration has closed, so the roster is locked. Contact the organizer or email ${ADMIN_CONTACT_EMAIL}.`)
+  }
+}
+
 async function insertInvites(
   db: PoolClient,
   team: { id: string; competition_id: string },
@@ -386,6 +396,7 @@ export async function addRosterMembers(
     if (team.payment_status === "awaiting_payment") {
       throw new UserError("Complete your team’s payment first. You can add teammates once it’s gone through.")
     }
+    await assertRosterOpen(team.competition_id, db)
     const rule = await competitionAgeRule(team.competition_id, db)
     const members = input.map((m, i) => cleanMember(m, input.length > 1 ? `Teammate ${i + 1}` : "Teammate", "member", rule))
     const { rows: countRows } = await db.query<{ n: string }>(`select count(*) n from team_members where team_id = $1`, [team.id])
@@ -564,8 +575,9 @@ export async function removeMember(user: SessionUser, memberId: string): Promise
     [memberId]
   )
   if (!tm) throw new UserError("Team member not found.")
-  await loadCaptainTeam(tm.team_id, user.id)
+  const team = await loadCaptainTeam(tm.team_id, user.id)
   if (tm.role === "captain") throw new UserError("The captain can’t be removed from the roster.")
+  await assertRosterOpen(team.competition_id)
 
   await withTransaction(async (db) => {
     await db.query(`update team_invitations set status = 'revoked' where team_member_id = $1 and status = 'pending'`, [tm.id])

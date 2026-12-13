@@ -18,6 +18,28 @@ const FILLS: Record<HexVariant, string> = {
   active: "var(--brand-yellow)",
 };
 
+/** Centre of a hexagon on the board lattice (odd columns dropped half a hex). */
+export function hexCenter(col: number, row: number, radius: number) {
+  const height = SQRT3 * radius;
+  return { cx: col * 1.5 * radius, cy: row * height + (Math.abs(col % 2) === 1 ? height / 2 : 0) };
+}
+
+/** SVG polygon points for one hexagon centred on 0,0, shrunk by `seam` to leave a gap. */
+export function hexPoints(radius: number, seam = 0) {
+  const r = radius - seam;
+  const h = SQRT3 * r;
+  return [
+    [r, 0],
+    [r / 2, h / 2],
+    [-r / 2, h / 2],
+    [-r, 0],
+    [-r / 2, -h / 2],
+    [r / 2, -h / 2],
+  ]
+    .map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`)
+    .join(" ");
+}
+
 /**
  * Honeycomb laid out on the same lattice as the BlockBusters logo: hexagons with
  * flat top/bottom edges and points left/right, columns stepping 1.5r apart with
@@ -35,29 +57,14 @@ export function HexGrid({
   className?: string;
 }) {
   const height = SQRT3 * radius;
-  const placed = cells.map((cell) => ({
-    ...cell,
-    cx: cell.col * 1.5 * radius,
-    cy: cell.row * height + (Math.abs(cell.col % 2) === 1 ? height / 2 : 0),
-  }));
+  const placed = cells.map((cell) => ({ ...cell, ...hexCenter(cell.col, cell.row, radius) }));
 
   const minX = Math.min(...placed.map((c) => c.cx)) - radius;
   const maxX = Math.max(...placed.map((c) => c.cx)) + radius;
   const minY = Math.min(...placed.map((c) => c.cy)) - height / 2;
   const maxY = Math.max(...placed.map((c) => c.cy)) + height / 2;
 
-  const r = radius - seam;
-  const h = SQRT3 * r;
-  const points = [
-    [r, 0],
-    [r / 2, h / 2],
-    [-r / 2, h / 2],
-    [-r, 0],
-    [-r / 2, -h / 2],
-    [r / 2, -h / 2],
-  ]
-    .map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`)
-    .join(" ");
+  const points = hexPoints(radius, seam);
 
   return (
     <svg

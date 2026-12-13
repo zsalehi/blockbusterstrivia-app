@@ -5,7 +5,7 @@ export const STORE_URL = "https://blockbusters-trivia.square.site"
 
 export const MAIN_LINKS: NavLink[] = [
   { href: "/competitions", label: "Competitions" },
-  { href: "/schedule", label: "Schedule" },
+  { href: "/how-to-play", label: "How to play" },
   { href: STORE_URL, label: "Store", external: true },
 ]
 

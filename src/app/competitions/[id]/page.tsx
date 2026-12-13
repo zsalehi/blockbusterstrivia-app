@@ -22,6 +22,8 @@ type Competition = {
   registration_closes: Date | null
   start_at: Date | null
   end_at: Date | null
+  rules_text: string | null
+  rules_url: string | null
 } & CompetitionLocation & CompetitionPayment
 
 export default async function CompetitionDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -31,6 +33,7 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
     ? await queryOne<Competition>(
         `select id, title, description, registration_opens, registration_closes, start_at, end_at,
                 location_type, venue_name, address_line, city, postal_code, location_notes,
+                rules_text, rules_url,
                 payment_mode, payment_min_cents, payment_suggested_cents, payment_purpose
            from competitions where id = $1`,
         [id]
@@ -109,6 +112,21 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
                 <a href={maps} target="_blank" rel="noopener noreferrer">Open in Maps</a>
               </Button>
             )}
+          </section>
+        )}
+
+        {(comp.rules_text || comp.rules_url) && (
+          <section aria-labelledby="rules-heading" id="format" className="scroll-mt-24 rounded-xl border bg-card p-5">
+            <h2 id="rules-heading" className="mb-2 font-display text-xl font-semibold">Format &amp; rules</h2>
+            {comp.rules_text && <p className="whitespace-pre-line text-muted-foreground">{comp.rules_text}</p>}
+            {comp.rules_url && (
+              <Button asChild variant="outline" size="sm" className="mt-3">
+                <a href={comp.rules_url} target="_blank" rel="noopener noreferrer">Read the full rules</a>
+              </Button>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              New to BlockBusters? <Link href="/how-to-play" className="underline hover:text-foreground">Learn how to play</Link>.
+            </p>
           </section>
         )}
 

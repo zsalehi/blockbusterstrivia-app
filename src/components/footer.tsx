@@ -8,7 +8,7 @@ const COLUMNS: { title: string; links: NavLink[] }[] = [
     links: [
       { href: "/", label: "Home" },
       { href: "/competitions", label: "Competitions" },
-      { href: "/schedule", label: "Schedule" },
+      { href: "/how-to-play", label: "How to play" },
       { href: STORE_URL, label: "Store", external: true },
       { href: "/login", label: "Login" },
     ],

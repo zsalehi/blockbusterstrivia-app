@@ -63,9 +63,9 @@ export default async function TeamPage({
   if (!user) redirect(`/login?next=${encodeURIComponent(here)}`)
 
   const team = UUID.test(id)
-    ? await queryOne<{ id: string; name: string; logo_url: string | null; captain_user_id: string | null; competition_id: string; competition_title: string; min_age: number | null; max_age: number | null; start_at: Date | null; payment_status: string; hold_expires_at: Date | null; hold_active: boolean; paid_cents: number } & CompetitionPayment>(
+    ? await queryOne<{ id: string; name: string; logo_url: string | null; captain_user_id: string | null; competition_id: string; competition_title: string; min_age: number | null; max_age: number | null; start_at: Date | null; payment_status: string; hold_expires_at: Date | null; hold_active: boolean; paid_cents: number; roster_locked: boolean } & CompetitionPayment>(
         `select t.id, t.name, t.logo_url, t.captain_user_id, t.competition_id, c.title as competition_title, c.min_age, c.max_age, c.start_at,
-                t.payment_status, t.hold_expires_at, coalesce(t.hold_expires_at > now(), false) as hold_active, c.payment_mode, c.payment_min_cents, c.payment_suggested_cents, c.payment_purpose,
+                t.payment_status, t.hold_expires_at, coalesce(t.hold_expires_at > now(), false) as hold_active, coalesce(c.registration_closes <= now(), false) as roster_locked, c.payment_mode, c.payment_min_cents, c.payment_suggested_cents, c.payment_purpose,
                 coalesce((select sum(amount_cents) from payments p where p.team_id = t.id and p.status = 'completed'), 0)::int as paid_cents
            from teams t join competitions c on c.id = t.competition_id where t.id = $1`,
         [id]
@@ -184,16 +184,22 @@ export default async function TeamPage({
                       {m.invitation_id && !m.user_id && (
                         <InviteActions invitationId={m.invitation_id} status={m.invitation_status!} />
                       )}
-                      <RemoveMemberButton memberId={m.id} name={m.full_name} />
+                      {!team.roster_locked && <RemoveMemberButton memberId={m.id} name={m.full_name} />}
                     </div>
                   )}
                 </li>
               )
             })}
           </ul>
+          {isCaptain && team.roster_locked && (
+            <p className="mt-4 text-sm text-muted-foreground">
+              Registration has closed, so the roster is locked. Contact the organizer or email{' '}
+              <a href={`mailto:${ADMIN_CONTACT_EMAIL}`} className="text-primary hover:underline">{ADMIN_CONTACT_EMAIL}</a> if something&rsquo;s wrong.
+            </p>
+          )}
         </section>
 
-        {isCaptain && !awaitingPayment && members.length < MAX_TEAM_SIZE && (
+        {isCaptain && !awaitingPayment && !team.roster_locked && members.length < MAX_TEAM_SIZE && (
           <section className="rounded-xl border bg-card p-5">
             <h2 className="mb-4 font-display text-xl font-semibold">Add teammates</h2>
             {ageRuleText(ageRule) && <p className="-mt-2 mb-4 text-sm text-muted-foreground">{ageRuleText(ageRule)}</p>}

@@ -250,6 +250,8 @@ export type CompetitionInput = {
   city?: string
   postal_code?: string
   location_notes?: string
+  rules_text?: string
+  rules_url?: string
   // Payment settings: only platform admins can change these; ignored for everyone else.
   payment_mode?: string
   payment_min?: string
@@ -338,6 +340,21 @@ function cleanLocation(input: CompetitionInput, requireAddress: boolean): Compet
   return loc
 }
 
+// A link to the competition's rules document (Google Doc, PDF...). https only, so it can't be a javascript: link.
+function cleanRulesUrl(raw: unknown): string | null {
+  const value = String(raw ?? "").trim()
+  if (!value) return null
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new UserError("The rules document link doesn’t look like a web address. Paste the full link, starting with https://.")
+  }
+  if (url.protocol !== "https:") throw new UserError("The rules document link must start with https://.")
+  if (value.length > 1000) throw new UserError("The rules document link is too long.")
+  return url.toString()
+}
+
 function cleanCompetition(input: CompetitionInput, requireAddress: boolean) {
   const title = String(input.title ?? "").trim().slice(0, 150)
   if (!title) throw new UserError("Give the competition a title.")
@@ -374,11 +391,14 @@ function cleanCompetition(input: CompetitionInput, requireAddress: boolean) {
 
   const loc = cleanLocation(input, requireAddress)
 
-  return { title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at, ...loc }
+  const rules_text = String(input.rules_text ?? "").trim().slice(0, 5000) || null
+  const rules_url = cleanRulesUrl(input.rules_url)
+
+  return { title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at, ...loc, rules_text, rules_url }
 }
 
 const COMP_COLS = `title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at,
-  location_type, venue_name, address_line, city, postal_code, location_notes`
+  location_type, venue_name, address_line, city, postal_code, location_notes, rules_text, rules_url`
 
 export async function createCompetition(actor: SessionUser, orgId: string, input: CompetitionInput) {
   if (!isUuid(orgId)) throw new UserError("Choose an organization.")
@@ -387,9 +407,9 @@ export async function createCompetition(actor: SessionUser, orgId: string, input
   const payment = viewer.isAdmin && input.payment_mode !== undefined ? cleanPayment(input) : null
   const row = await queryOne<{ id: string }>(
     `insert into competitions (organization_id, created_by, ${COMP_COLS})
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) returning id`,
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id`,
     [orgId, actor.id, c.title, c.description, c.status, c.format, c.max_teams, c.min_age, c.max_age, c.registration_opens, c.registration_closes, c.start_at, c.end_at,
-     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes]
+     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes, c.rules_text, c.rules_url]
   )
   if (payment) await savePayment(row!.id, payment)
   await audit(actor, "competition.create", row!.id, c.title + (payment && payment.payment_mode !== "free" ? ` (${payment.payment_mode}, min ${formatMoney(payment.payment_min_cents!)})` : ""))
@@ -423,10 +443,11 @@ export async function updateCompetition(actor: SessionUser, competitionId: strin
   await query(
     `update competitions set title = $2, description = $3, status = $4, format = $5, max_teams = $6,
             registration_opens = $7, registration_closes = $8, start_at = $9, end_at = $10, min_age = $11, max_age = $12,
-            location_type = $13, venue_name = $14, address_line = $15, city = $16, postal_code = $17, location_notes = $18
+            location_type = $13, venue_name = $14, address_line = $15, city = $16, postal_code = $17, location_notes = $18,
+            rules_text = $19, rules_url = $20
       where id = $1`,
     [competitionId, c.title, c.description, c.status, c.format, c.max_teams, c.registration_opens, c.registration_closes, c.start_at, c.end_at, c.min_age, c.max_age,
-     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes]
+     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes, c.rules_text, c.rules_url]
   )
   if (payment) await savePayment(competitionId, payment)
   await audit(actor, "competition.update", competitionId, c.title)

@@ -63,6 +63,8 @@ export type CompetitionValues = {
   city: string | null
   postal_code: string | null
   location_notes: string | null
+  rules_text: string | null
+  rules_url: string | null
   payment_mode: PaymentMode
   payment_min_cents: number | null
   payment_suggested_cents: number[] | null
@@ -90,6 +92,8 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
     city: values?.city ?? '',
     postal_code: values?.postal_code ?? '',
     location_notes: values?.location_notes ?? '',
+    rules_text: values?.rules_text ?? '',
+    rules_url: values?.rules_url ?? '',
     payment_mode: (values?.payment_mode ?? 'free') as PaymentMode,
     payment_min: dollars(values?.payment_min_cents),
     payment_suggested_1: dollars(values?.payment_suggested_cents?.[0]),
@@ -199,6 +203,25 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
             value={v.location_notes}
             onChange={(e) => set({ location_notes: e.target.value })}
           />
+        </Field>
+      </fieldset>
+      <fieldset className="space-y-4 rounded-lg border p-4">
+        <legend className="px-1 text-sm font-medium">Format &amp; rules</legend>
+        <p className="text-xs text-muted-foreground">
+          Shown on the competition page. The general How to play page covers the game itself, so focus on what&rsquo;s specific to this
+          competition.
+        </p>
+        <Field label="Format and rules" hint="Optional: tiers or age brackets, pools and rounds, time limit per game, tiebreakers, anything else teams should know.">
+          <textarea
+            className="border-input w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+            rows={6}
+            maxLength={5000}
+            value={v.rules_text}
+            onChange={(e) => set({ rules_text: e.target.value })}
+          />
+        </Field>
+        <Field label="Rules document link" hint="Optional: a Google Doc or PDF that anyone with the link can view. Must start with https://.">
+          <Input type="url" inputMode="url" value={v.rules_url} onChange={(e) => set({ rules_url: e.target.value })} placeholder="https://docs.google.com/…" />
         </Field>
       </fieldset>
       {canSetPayment ? (

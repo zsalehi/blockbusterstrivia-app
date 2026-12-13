@@ -91,7 +91,7 @@ export default function HomePage() {
                 <Link href="/competitions">Register your team</Link>
               </Button>
               <Button size="lg" variant="outline" asChild>
-                <Link href="/schedule">View the schedule</Link>
+                <Link href="/how-to-play">How to play</Link>
               </Button>
             </div>
           </div>
@@ -205,7 +205,7 @@ export default function HomePage() {
       </section>
 
       {/* FAQ */}
-      <section className="mx-auto max-w-3xl px-4 py-20 lg:py-24">
+      <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-4 py-20 lg:py-24">
         <p className="eyebrow">Questions</p>
         <h2 className="mt-3 font-brand text-2xl sm:text-3xl">Frequently asked</h2>
         <div className="mt-8">

@@ -26,6 +26,7 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
   const comp = await queryOne<{
     id: string; organization_id: string | null; org_name: string | null; title: string; description: string | null; status: string; format: string
     max_teams: number | null; min_age: number | null; max_age: number | null; registration_opens: Date | null; registration_closes: Date | null; start_at: Date | null; end_at: Date | null
+    rules_text: string | null; rules_url: string | null
   } & CompetitionLocation & CompetitionPayment>(
     `select c.*, o.name as org_name from competitions c left join organizations o on o.id = c.organization_id where c.id = $1`,
     [id]
@@ -97,6 +98,8 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
             city: comp.city,
             postal_code: comp.postal_code,
             location_notes: comp.location_notes,
+            rules_text: comp.rules_text,
+            rules_url: comp.rules_url,
             payment_mode: comp.payment_mode,
             payment_min_cents: comp.payment_min_cents,
             payment_suggested_cents: comp.payment_suggested_cents,
