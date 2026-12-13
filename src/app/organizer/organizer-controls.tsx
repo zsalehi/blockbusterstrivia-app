@@ -55,8 +55,7 @@ export type CompetitionValues = {
   max_age: number | null
   registration_opens: string | null
   registration_closes: string | null
-  start_at: string | null
-  end_at: string | null
+  days: { id: string; label: string; starts_at: string; ends_at: string }[]
   location_type: string
   venue_name: string | null
   address_line: string | null
@@ -69,6 +68,35 @@ export type CompetitionValues = {
   payment_min_cents: number | null
   payment_suggested_cents: number[] | null
   payment_purpose: string | null
+}
+
+// One editable event-day row. Dates and times are in APP_TIMEZONE, like every other date in the app.
+type DayRow = { key: string; id?: string; label: string; date: string; start: string; end: string }
+let dayKey = 0
+const newKey = () => `day-${++dayKey}`
+
+function toDayRow(d: { id: string; label: string; starts_at: string; ends_at: string }): DayRow {
+  const s = toLocalInput(d.starts_at)
+  const e = toLocalInput(d.ends_at)
+  return { key: newKey(), id: d.id, label: d.label, date: s.slice(0, 10), start: s.slice(11), end: e.slice(11) }
+}
+
+// "YYYY-MM-DD" plus n days, without touching time zones.
+function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+// An end time at or before the start time means the day runs past midnight.
+function dayPayload(r: DayRow) {
+  const complete = r.date && r.start && r.end
+  return {
+    id: r.id,
+    label: r.label,
+    starts_at: complete ? fromLocalInput(`${r.date}T${r.start}`) : null,
+    ends_at: complete ? fromLocalInput(`${r.end <= r.start ? addDays(r.date, 1) : r.date}T${r.end}`) : null,
+  }
 }
 
 const dollars = (cents: number | null | undefined) => (cents ? String(Math.round(cents / 100)) : '')
@@ -84,8 +112,6 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
     max_age: values?.max_age ? String(values.max_age) : '',
     registration_opens: toLocalInput(values?.registration_opens),
     registration_closes: toLocalInput(values?.registration_closes),
-    start_at: toLocalInput(values?.start_at),
-    end_at: toLocalInput(values?.end_at),
     location_type: values?.location_type ?? 'in_person',
     venue_name: values?.venue_name ?? '',
     address_line: values?.address_line ?? '',
@@ -100,6 +126,16 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
     payment_suggested_2: dollars(values?.payment_suggested_cents?.[1]),
     payment_purpose: values?.payment_purpose ?? '',
   })
+  const [days, setDays] = useState<DayRow[]>(() =>
+    values?.days.length ? values.days.map(toDayRow) : [{ key: newKey(), label: 'Day 1', date: '', start: '', end: '' }]
+  )
+  const setDay = (key: string, patch: Partial<DayRow>) => setDays((list) => list.map((d) => (d.key === key ? { ...d, ...patch } : d)))
+  // A new day defaults to a week after the last one, at the same times (the common weekly format).
+  const addDay = () =>
+    setDays((list) => {
+      const last = list.at(-1)
+      return [...list, { key: newKey(), label: `Day ${list.length + 1}`, date: last?.date ? addDays(last.date, 7) : '', start: last?.start ?? '', end: last?.end ?? '' }]
+    })
   const inPerson = v.location_type === 'in_person'
   // New competitions always need an address; existing ones only once an address has been saved.
   const addressRequired = inPerson && (!competitionId || !!values?.address_line)
@@ -112,8 +148,8 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
     ...(canSetPayment ? {} : { payment_mode: undefined, payment_min: undefined, payment_suggested_1: undefined, payment_suggested_2: undefined, payment_purpose: undefined }),
     registration_opens: fromLocalInput(v.registration_opens),
     registration_closes: fromLocalInput(v.registration_closes),
-    start_at: fromLocalInput(v.start_at),
-    end_at: fromLocalInput(v.end_at),
+    // Rows left completely blank are skipped; a half-filled row is sent so the server can say what's missing.
+    days: days.filter((d) => d.date || d.start || d.end).map(dayPayload),
   })
 
   return (
@@ -163,13 +199,35 @@ export function CompetitionForm({ orgId, competitionId, values, canSetPayment = 
         <Field label="Registration closes">
           <Input type="datetime-local" value={v.registration_closes} onChange={(e) => set({ registration_closes: e.target.value })} />
         </Field>
-        <Field label="Competition starts">
-          <Input type="datetime-local" value={v.start_at} onChange={(e) => set({ start_at: e.target.value })} />
-        </Field>
-        <Field label="Competition ends">
-          <Input type="datetime-local" value={v.end_at} onChange={(e) => set({ end_at: e.target.value })} />
-        </Field>
       </div>
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-medium">Event days</legend>
+        <p className="text-xs text-muted-foreground">
+          Add a row for each day or night the competition runs, e.g. Round 1 on the first Saturday and the finals on the third. Attendance is taken per day. Leave the date blank if it hasn’t been set yet. Times are Toronto time.
+        </p>
+        <ol className="space-y-3">
+          {days.map((d, i) => (
+            <li key={d.key} className="grid items-end gap-3 rounded-lg border border-border p-3 sm:grid-cols-[1.4fr_1fr_0.8fr_0.8fr_auto]">
+              <Field label="Name">
+                <Input value={d.label} maxLength={60} onChange={(e) => setDay(d.key, { label: e.target.value })} placeholder={`Day ${i + 1}`} aria-label={`Day ${i + 1} name`} />
+              </Field>
+              <Field label="Date">
+                <Input type="date" value={d.date} onChange={(e) => setDay(d.key, { date: e.target.value })} aria-label={`${d.label || `Day ${i + 1}`} date`} />
+              </Field>
+              <Field label="Starts">
+                <Input type="time" value={d.start} onChange={(e) => setDay(d.key, { start: e.target.value })} aria-label={`${d.label || `Day ${i + 1}`} start time`} />
+              </Field>
+              <Field label="Ends">
+                <Input type="time" value={d.end} onChange={(e) => setDay(d.key, { end: e.target.value })} aria-label={`${d.label || `Day ${i + 1}`} end time`} />
+              </Field>
+              <Button type="button" variant="ghost" size="sm" disabled={days.length === 1 && !d.id} onClick={() => setDays((list) => list.filter((x) => x.key !== d.key))}>
+                Remove<span className="sr-only"> {d.label || `day ${i + 1}`}</span>
+              </Button>
+            </li>
+          ))}
+        </ol>
+        <Button type="button" variant="outline" size="sm" onClick={addDay}>Add another day</Button>
+      </fieldset>
       <fieldset className="space-y-4">
         <legend className="text-sm font-medium">Location</legend>
         <div className="flex flex-wrap gap-4 text-sm">

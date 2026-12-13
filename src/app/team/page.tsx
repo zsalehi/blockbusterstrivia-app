@@ -13,6 +13,8 @@ import { ageRuleFor, ageRuleText } from '@/lib/validation'
 import { formatMoney, paymentModeLabel, paymentOptions, type CompetitionPayment } from '@/lib/payment-rules'
 import { formatDate } from '@/lib/tz'
 import { PaymentPanel, PaymentProcessing } from './payment-panel'
+import { checkInQrDataUrl } from '@/lib/check-in-qr'
+import { MIN_PLAYERS_PRESENT } from '@/lib/attendance-rules'
 
 export const metadata: Metadata = { title: 'Manage team' }
 export const dynamic = 'force-dynamic'
@@ -108,6 +110,14 @@ export default async function TeamPage({
     [team.id]
   )
 
+  // Check-in QR: only once the team holds a real spot and the competition has event days.
+  const days = await query<{ label: string; starts_at: Date }>(
+    `select label, starts_at from competition_days where competition_id = $1 and ends_at > now() order by starts_at`,
+    [team.competition_id]
+  )
+  const showCheckIn = !awaitingPayment && days.length > 0
+  const qr = showCheckIn ? await checkInQrDataUrl(team.competition_id, team.id) : null
+
   return (
     <>
       <PageHeader eyebrow={team.competition_title} title={team.name} />
@@ -150,6 +160,24 @@ export default async function TeamPage({
             We received your payment of {formatMoney(team.paid_cents)}, but the competition filled up after your hold ran out. An organizer will be in touch to either confirm your spot or arrange a refund. Questions? Email{' '}
             <a href={`mailto:${ADMIN_CONTACT_EMAIL}`} className="text-primary hover:underline">{ADMIN_CONTACT_EMAIL}</a>.
           </p>
+        )}
+
+        {qr && (
+          <section aria-labelledby="checkin-heading" className="flex flex-col items-center gap-5 rounded-xl border bg-card p-5 sm:flex-row sm:items-start">
+            {/* eslint-disable-next-line @next/next/no-img-element -- generated data URL, nothing to optimize */}
+            <img src={qr} alt={`Check-in QR code for ${team.name}`} width={176} height={176} className="size-44 shrink-0 rounded-lg bg-white p-1" />
+            <div className="space-y-2 text-sm">
+              <h2 id="checkin-heading" className="font-display text-xl font-semibold">Event-day check-in</h2>
+              <p className="text-muted-foreground">
+                Show this code at the check-in desk on each event day. Organizers scan it to check your team in. At least {MIN_PLAYERS_PRESENT} players need to be checked in for your team to count as present.
+              </p>
+              <ul className="text-muted-foreground">
+                {days.map((d) => (
+                  <li key={d.starts_at.toISOString()}><span className="text-foreground">{d.label}</span> · {formatDate(d.starts_at, 'dateTime')}</li>
+                ))}
+              </ul>
+            </div>
+          </section>
         )}
 
         <section className="rounded-xl border bg-card p-5">

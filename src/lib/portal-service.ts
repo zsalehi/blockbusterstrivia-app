@@ -14,6 +14,7 @@ import {
 import { MAX_PAYMENT_CENTS, PAYMENT_MODES, formatMoney, parseDollars, type PaymentMode } from "./payment-rules"
 import { onTeamRemoved } from "./payment-service"
 import { UserError } from "./team-service"
+import { MAX_DAYS, MAX_DAY_HOURS } from "./attendance-rules"
 import { LOCATION_TYPES, normalizePostalCode, type CompetitionLocation, type LocationType } from "./location"
 import type { SessionUser } from "./session"
 
@@ -242,8 +243,8 @@ export type CompetitionInput = {
   max_age?: string
   registration_opens?: string | null
   registration_closes?: string | null
-  start_at?: string | null
-  end_at?: string | null
+  // Event days; competitions.start_at / end_at are worked out from these.
+  days?: DayInput[]
   location_type?: string
   venue_name?: string
   address_line?: string
@@ -292,6 +293,59 @@ async function savePayment(competitionId: string, p: CleanPayment) {
     `update competitions set payment_mode = $2, payment_min_cents = $3, payment_suggested_cents = $4, payment_purpose = $5 where id = $1`,
     [competitionId, p.payment_mode, p.payment_min_cents, p.payment_suggested_cents, p.payment_purpose]
   )
+}
+
+export type DayInput = { id?: string; label?: string; starts_at?: string | null; ends_at?: string | null }
+type CleanDay = { id: string | null; label: string; starts_at: Date; ends_at: Date }
+
+// Validates the event days and sorts them by start. An empty list means "dates to be announced".
+function cleanDays(raw: DayInput[] | undefined): CleanDay[] {
+  const list = Array.isArray(raw) ? raw : []
+  if (list.length > MAX_DAYS) throw new UserError(`A competition can have at most ${MAX_DAYS} days.`)
+  const days = list.map((d, i) => {
+    const label = String(d.label ?? "").trim().slice(0, 60) || `Day ${i + 1}`
+    const starts_at = cleanDate(`${label} start`, d.starts_at)
+    const ends_at = cleanDate(`${label} end`, d.ends_at)
+    if (!starts_at || !ends_at) throw new UserError(`Give “${label}” a date, a start time and an end time.`)
+    if (ends_at <= starts_at) throw new UserError(`“${label}” has to end after it starts.`)
+    if (ends_at.getTime() - starts_at.getTime() > MAX_DAY_HOURS * 3600_000) {
+      throw new UserError(`“${label}” is longer than ${MAX_DAY_HOURS} hours. Split it into separate days.`)
+    }
+    const id = typeof d.id === "string" && isUuid(d.id) ? d.id : null
+    return { id, label, starts_at, ends_at }
+  })
+  days.sort((a, b) => a.starts_at.getTime() - b.starts_at.getTime())
+  for (let i = 1; i < days.length; i++) {
+    if (days[i].starts_at < days[i - 1].ends_at) {
+      throw new UserError(`“${days[i - 1].label}” and “${days[i].label}” overlap.`)
+    }
+  }
+  return days
+}
+
+// Replaces a competition's days, keeping the ids (and so the attendance) of days that stay.
+async function saveDays(db: PoolClient, competitionId: string, days: CleanDay[]) {
+  const existing = (await db.query<{ id: string; label: string; checked_in: number }>(
+    `select d.id, d.label, (select count(*)::int from attendance a where a.day_id = d.id) as checked_in
+       from competition_days d where d.competition_id = $1`,
+    [competitionId]
+  )).rows
+  const keep = new Set(days.map((d) => d.id).filter(Boolean))
+  for (const old of existing) {
+    if (keep.has(old.id)) continue
+    if (old.checked_in > 0) {
+      throw new UserError(`Attendance has already been taken for “${old.label}”, so it can’t be removed. You can still change its date and times.`)
+    }
+    await db.query(`delete from competition_days where id = $1`, [old.id])
+  }
+  const known = new Set(existing.map((d) => d.id))
+  for (const d of days) {
+    if (d.id && known.has(d.id)) {
+      await db.query(`update competition_days set label = $2, starts_at = $3, ends_at = $4 where id = $1`, [d.id, d.label, d.starts_at, d.ends_at])
+    } else {
+      await db.query(`insert into competition_days (competition_id, label, starts_at, ends_at) values ($1, $2, $3, $4)`, [competitionId, d.label, d.starts_at, d.ends_at])
+    }
+  }
 }
 
 function cleanDate(label: string, v: string | null | undefined): Date | null {
@@ -379,22 +433,22 @@ function cleanCompetition(input: CompetitionInput, requireAddress: boolean) {
 
   const registration_opens = cleanDate("Registration opens", input.registration_opens)
   const registration_closes = cleanDate("Registration closes", input.registration_closes)
-  const start_at = cleanDate("Start date", input.start_at)
-  const end_at = cleanDate("End date", input.end_at)
+  const days = cleanDays(input.days)
+  const start_at = days[0]?.starts_at ?? null
+  const end_at = days.at(-1)?.ends_at ?? null
   if (!!registration_opens !== !!registration_closes) {
     throw new UserError("Set both registration dates, or leave both blank for always-open registration.")
   }
   if (registration_opens && registration_closes && registration_closes <= registration_opens) {
     throw new UserError("Registration must close after it opens.")
   }
-  if (start_at && end_at && end_at < start_at) throw new UserError("The end date must be after the start date.")
 
   const loc = cleanLocation(input, requireAddress)
 
   const rules_text = String(input.rules_text ?? "").trim().slice(0, 5000) || null
   const rules_url = cleanRulesUrl(input.rules_url)
 
-  return { title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at, ...loc, rules_text, rules_url }
+  return { title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at, days, ...loc, rules_text, rules_url }
 }
 
 const COMP_COLS = `title, description, status, format, max_teams, min_age, max_age, registration_opens, registration_closes, start_at, end_at,
@@ -405,12 +459,16 @@ export async function createCompetition(actor: SessionUser, orgId: string, input
   const viewer = await assertOrgAccess(actor, orgId)
   const c = cleanCompetition(input, true)
   const payment = viewer.isAdmin && input.payment_mode !== undefined ? cleanPayment(input) : null
-  const row = await queryOne<{ id: string }>(
-    `insert into competitions (organization_id, created_by, ${COMP_COLS})
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id`,
-    [orgId, actor.id, c.title, c.description, c.status, c.format, c.max_teams, c.min_age, c.max_age, c.registration_opens, c.registration_closes, c.start_at, c.end_at,
-     c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes, c.rules_text, c.rules_url]
-  )
+  const row = await withTransaction(async (db) => {
+    const r = (await db.query<{ id: string }>(
+      `insert into competitions (organization_id, created_by, ${COMP_COLS})
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21) returning id`,
+      [orgId, actor.id, c.title, c.description, c.status, c.format, c.max_teams, c.min_age, c.max_age, c.registration_opens, c.registration_closes, c.start_at, c.end_at,
+       c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes, c.rules_text, c.rules_url]
+    )).rows[0]
+    await saveDays(db, r.id, c.days)
+    return r
+  })
   if (payment) await savePayment(row!.id, payment)
   await audit(actor, "competition.create", row!.id, c.title + (payment && payment.payment_mode !== "free" ? ` (${payment.payment_mode}, min ${formatMoney(payment.payment_min_cents!)})` : ""))
   revalidatePublic()
@@ -440,7 +498,9 @@ export async function updateCompetition(actor: SessionUser, competitionId: strin
     const { n } = (await queryOne<{ n: number }>(`select count(*)::int n from teams where competition_id = $1`, [competitionId]))!
     if (c.max_teams < n) throw new UserError(`${n} teams are already registered, so the limit can’t be lower than ${n}.`)
   }
-  await query(
+  await withTransaction(async (db) => {
+  await saveDays(db, competitionId, c.days)
+  await db.query(
     `update competitions set title = $2, description = $3, status = $4, format = $5, max_teams = $6,
             registration_opens = $7, registration_closes = $8, start_at = $9, end_at = $10, min_age = $11, max_age = $12,
             location_type = $13, venue_name = $14, address_line = $15, city = $16, postal_code = $17, location_notes = $18,
@@ -449,6 +509,7 @@ export async function updateCompetition(actor: SessionUser, competitionId: strin
     [competitionId, c.title, c.description, c.status, c.format, c.max_teams, c.registration_opens, c.registration_closes, c.start_at, c.end_at, c.min_age, c.max_age,
      c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes, c.rules_text, c.rules_url]
   )
+  })
   if (payment) await savePayment(competitionId, payment)
   await audit(actor, "competition.update", competitionId, c.title)
   revalidatePublic()

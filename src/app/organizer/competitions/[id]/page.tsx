@@ -10,6 +10,8 @@ import { TeamLogo } from '@/components/team-logo'
 import { AgeExceptionButtons, CompetitionForm, DeleteCompetitionButton, RemoveTeamButton } from '../../organizer-controls'
 import type { CompetitionLocation } from '@/lib/location'
 import { formatMoney, type CompetitionPayment } from '@/lib/payment-rules'
+import { MIN_PLAYERS_PRESENT } from '@/lib/attendance-rules'
+import { formatDate } from '@/lib/tz'
 
 export const metadata: Metadata = { title: 'Manage competition' }
 export const dynamic = 'force-dynamic'
@@ -36,6 +38,17 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
   if (!viewer.isAdmin && !role) notFound()
   const isOwner = viewer.isAdmin || role === 'owner'
 
+  const days = await query<{ id: string; label: string; starts_at: Date; ends_at: Date; players: number; teams_in: number }>(
+    `select d.id, d.label, d.starts_at, d.ends_at,
+            (select count(*)::int from attendance a where a.day_id = d.id) as players,
+            (select count(*)::int from (
+               select tm.team_id from attendance a join team_members tm on tm.id = a.team_member_id
+                where a.day_id = d.id group by tm.team_id
+               having count(*) >= least(${MIN_PLAYERS_PRESENT}, (select count(*) from team_members x where x.team_id = tm.team_id))
+             ) t) as teams_in
+       from competition_days d where d.competition_id = $1 order by d.starts_at`,
+    [id]
+  )
   const roster = await competitionRoster(id)
   const teams = new Map<string, { name: string; logo_url: string | null; members: RosterRow[] }>()
   for (const r of roster) {
@@ -51,6 +64,8 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
       [id]
     )).map((r) => [r.id, r])
   )
+  // Teams still waiting to pay aren't on the check-in list, so they don't count towards attendance.
+  const activeTeams = [...teams.keys()].filter((t) => payState.get(t)?.payment_status !== 'awaiting_payment').length
   const payLabel = (teamId: string) => {
     const p = payState.get(teamId)
     if (!p || comp.payment_mode === 'free') return null
@@ -76,6 +91,32 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
         <Button asChild variant="outline"><Link href={`/competitions/${comp.id}`}>View public page</Link></Button>
       </div>
 
+      <section aria-labelledby="attendance-heading" className="space-y-3 rounded-xl border bg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="attendance-heading" className="font-display text-xl font-semibold">Attendance</h2>
+          {days.length > 0 && (
+            <Button asChild size="sm"><Link href={`/organizer/competitions/${comp.id}/attendance`}>Take attendance</Link></Button>
+          )}
+        </div>
+        {days.length ? (
+          <ul className="divide-y text-sm">
+            {days.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <Link href={`/organizer/competitions/${comp.id}/attendance?day=${d.id}`} className="font-medium hover:underline">
+                  {d.label} <span className="font-normal text-muted-foreground">· {formatDate(d.starts_at, 'dateTime')}</span>
+                </Link>
+                <span className="text-muted-foreground">{d.teams_in} of {activeTeams} teams checked in · {d.players} players</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Add event days in the settings below to take attendance.</p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          A team counts as checked in once at least {MIN_PLAYERS_PRESENT} of its players are. Captains have a check-in QR code on their team page; scanning it with your phone’s camera opens their team here.
+        </p>
+      </section>
+
       <section className="space-y-3">
         <h2 className="font-display text-xl font-semibold">Settings</h2>
         <CompetitionForm
@@ -90,8 +131,7 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
             max_age: comp.max_age,
             registration_opens: comp.registration_opens?.toISOString() ?? null,
             registration_closes: comp.registration_closes?.toISOString() ?? null,
-            start_at: comp.start_at?.toISOString() ?? null,
-            end_at: comp.end_at?.toISOString() ?? null,
+            days: days.map((d) => ({ id: d.id, label: d.label, starts_at: d.starts_at.toISOString(), ends_at: d.ends_at.toISOString() })),
             location_type: comp.location_type,
             venue_name: comp.venue_name,
             address_line: comp.address_line,

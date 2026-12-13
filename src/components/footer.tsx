@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { STORE_URL, externalProps, type NavLink } from "@/lib/links";
+import { INSTAGRAM_URL } from "@/lib/gallery";
 
 const COLUMNS: { title: string; links: NavLink[] }[] = [
   {
@@ -9,6 +10,7 @@ const COLUMNS: { title: string; links: NavLink[] }[] = [
       { href: "/", label: "Home" },
       { href: "/competitions", label: "Competitions" },
       { href: "/how-to-play", label: "How to play" },
+      { href: "/gallery", label: "Gallery" },
       { href: STORE_URL, label: "Store", external: true },
       { href: "/login", label: "Login" },
     ],
@@ -25,7 +27,7 @@ const COLUMNS: { title: string; links: NavLink[] }[] = [
 
 const SOCIAL = [
   { href: "https://www.facebook.com/BlockBustersTC", label: "Facebook" },
-  { href: "https://www.instagram.com/BlockBustersTC", label: "Instagram" },
+  { href: INSTAGRAM_URL, label: "Instagram" },
 ];
 
 export default function Footer() {

@@ -52,6 +52,10 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
         [user.id, comp.id]
       )
     : null
+  const days = await query<{ id: string; label: string; starts_at: Date; ends_at: Date }>(
+    `select id, label, starts_at, ends_at from competition_days where competition_id = $1 order by starts_at`,
+    [comp.id]
+  )
   const open = isRegistrationOpen(comp)
   const address = formatAddress(comp)
   const maps = mapsUrl(comp)
@@ -92,6 +96,22 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
               {comp.payment_mode === 'donation' ? ', and can give more if they like.' : '.'}
             </p>
             {comp.payment_purpose && <p className="mt-2 text-sm text-muted-foreground">{comp.payment_purpose}</p>}
+          </section>
+        )}
+
+        {days.length > 0 && (
+          <section aria-labelledby="dates-heading" className="rounded-xl border bg-card p-5">
+            <h2 id="dates-heading" className="mb-3 font-display text-xl font-semibold">{days.length > 1 ? 'Dates' : 'Date'}</h2>
+            <ul className="divide-y">
+              {days.map((d) => (
+                <li key={d.id} className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 py-2 first:pt-0 last:pb-0">
+                  <span className="font-medium">{d.label}</span>
+                  <span className="text-muted-foreground">
+                    {formatDate(d.starts_at, 'weekdayDate')} · {formatDate(d.starts_at, 'time')}–{formatDate(d.ends_at, 'time')}
+                  </span>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

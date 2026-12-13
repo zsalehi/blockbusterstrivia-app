@@ -14,6 +14,7 @@ import {
   type OrgInput,
 } from '@/lib/portal-service'
 import type { OrgRole } from '@/lib/authz'
+import { setAttendance } from '@/lib/attendance-service'
 
 export async function createCompetitionAction(orgId: string, input: CompetitionInput) {
   return run((user) => createCompetition(user, orgId, input))
@@ -64,6 +65,13 @@ export async function removeOrgMemberAction(orgId: string, userId: string) {
 export async function decideAgeExceptionAction(memberId: string, decision: 'approved' | 'denied') {
   return run(async (user) => {
     await decideAgeException(user, memberId, decision)
+    return {}
+  })
+}
+
+export async function setAttendanceAction(dayId: string, memberIds: string[], present: boolean) {
+  return run(async (user) => {
+    await setAttendance(user, dayId, memberIds, present)
     return {}
   })
 }

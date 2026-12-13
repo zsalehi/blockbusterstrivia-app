@@ -3,6 +3,10 @@ import { Button } from "@/components/ui/button";
 import { Faq } from "@/components/faq";
 import { CtaBand } from "@/components/cta-band";
 import { HexGrid, HexPattern, type HexCell } from "@/components/hex-grid";
+import Image from "next/image";
+import { Logo } from "@/components/logo";
+import { STORE_URL, externalProps } from "@/lib/links";
+import { MERCH_PHOTO } from "@/lib/gallery";
 
 const HERO_BOARD: HexCell[] = [
   { col: 0, row: 0, label: "K", variant: "blue" },
@@ -169,6 +173,39 @@ export default function HomePage() {
               <p className="mt-1 font-display text-2xl font-bold text-primary">Ali</p>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Merch */}
+      <section aria-labelledby="merch-heading" className="mx-auto max-w-6xl px-4 pb-20 lg:pb-24">
+        <div className="grid overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-2">
+          <div className="flex flex-col justify-center gap-4 p-8 sm:p-10">
+            <p className="eyebrow">New</p>
+            <h2 id="merch-heading" className="font-brand text-2xl sm:text-3xl">The BlockBusters merch shop is open</h2>
+            <p className="text-muted-foreground">
+              Rep your team on game day with official BlockBusters gear, available now in our online store.
+            </p>
+            <div>
+              <Button asChild size="lg">
+                <a href={STORE_URL} {...externalProps}>Shop merch<span className="sr-only"> (opens the BlockBusters store in a new tab)</span></a>
+              </Button>
+            </div>
+          </div>
+          {MERCH_PHOTO ? (
+            <Image
+              src={MERCH_PHOTO.src}
+              alt={MERCH_PHOTO.alt}
+              width={MERCH_PHOTO.width}
+              height={MERCH_PHOTO.height}
+              sizes="(min-width: 1024px) 50vw, 100vw"
+              className="h-full max-h-[420px] w-full object-cover"
+            />
+          ) : (
+            <div className="relative hidden min-h-64 items-center justify-center overflow-hidden bg-primary/10 lg:flex">
+              <HexPattern className="text-white/[0.05]" />
+              <Logo variant="lockup" lazy className="relative w-64" />
+            </div>
+          )}
         </div>
       </section>
 

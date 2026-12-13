@@ -19,6 +19,7 @@ type Row = {
   title: string
   description: string | null
   start_at: Date | null
+  day_count: number
   end_at: Date | null
   registration_opens: Date | null
   registration: Registration
@@ -33,6 +34,7 @@ type OrgGroup = { id: string; name: string; description: string | null; competit
 // Time-based states are worked out in SQL so "now" is the database's clock, in one place.
 const SQL = `
   select c.id, c.title, c.description, c.start_at, c.end_at, c.registration_opens,
+         (select count(*)::int from competition_days d where d.competition_id = c.id) as day_count,
          c.location_type, c.venue_name, c.address_line, c.city, c.postal_code, c.location_notes,
          case
            when c.registration_opens is null or c.registration_closes is null then 'open'
@@ -82,7 +84,7 @@ function CompetitionCard({ c }: { c: Row }) {
         </div>
         <h3 className="mt-3 text-xl font-semibold group-hover:text-primary">{c.title}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          {[c.start_at ? formatDate(c.start_at, 'longDate') : 'Date to be announced', where].filter(Boolean).join(' · ')}
+          {[c.start_at ? formatDate(c.start_at, 'longDate') + (c.day_count > 1 ? ` + ${c.day_count - 1} more date${c.day_count > 2 ? 's' : ''}` : '') : 'Date to be announced', where].filter(Boolean).join(' · ')}
         </p>
         {c.description && <p className="mt-3 line-clamp-2 text-sm text-muted-foreground">{c.description}</p>}
         <span className="mt-auto pt-4 text-sm font-medium text-primary">View details &rarr;</span>

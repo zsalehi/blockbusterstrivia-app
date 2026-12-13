@@ -20,6 +20,8 @@ const DISPLAY = {
   longDate: { month: "long", day: "numeric", year: "numeric" }, // November 25, 2026
   monthDay: { month: "short", day: "numeric" }, // Nov 25
   dateTime: { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }, // Nov 25, 9:30 p.m.
+  weekdayDate: { weekday: "short", month: "short", day: "numeric", year: "numeric" }, // Sat, Nov 25, 2026
+  time: { hour: "numeric", minute: "2-digit" }, // 9:30 p.m.
 } satisfies Record<string, Intl.DateTimeFormatOptions>
 
 const displayFormats = Object.fromEntries(
