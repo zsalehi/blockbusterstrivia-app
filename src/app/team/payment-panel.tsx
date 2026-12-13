@@ -71,7 +71,7 @@ export function PaymentPanel({ teamId, mode, minCents, options, purpose, holdTex
         {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
       </fieldset>
 
-      <p className="text-xs text-muted-foreground">{refundPolicyText(mode)} You’ll pay on Square’s secure checkout page, in Canadian dollars.</p>
+      <p className="text-xs text-muted-foreground">{refundPolicyText(mode)} You’ll pay on Square’s secure checkout page, in Canadian dollars. <a href="/terms#refunds" target="_blank" className="underline hover:text-foreground">Refund policy</a></p>
 
       <div className="flex flex-wrap items-center gap-3">
         {canPay && needsConfirmation(cents, minCents) ? (

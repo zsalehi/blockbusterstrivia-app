@@ -18,7 +18,7 @@ export function LegalBody({
 
       <div className="mt-10 space-y-9">
         {sections.map((section, i) => (
-          <div key={section.title}>
+          <div key={section.title} id={section.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")} className="scroll-mt-24">
             <h2 className="text-xl font-semibold text-foreground">
               <span className="mr-2 text-primary">{i + 1}.</span>
               {section.title}

@@ -61,5 +61,5 @@ export function paymentModeLabel(mode: PaymentMode): string {
 export function refundPolicyText(mode: PaymentMode): string {
   return mode === "donation"
     ? "This is a donation and can’t be refunded."
-    : `Entry fees are refunded if an organizer removes your team or the competition is cancelled. Teams can’t withdraw themselves; contact the organizer or ${ADMIN_CONTACT_EMAIL}.`
+    : `Entry fees are refunded in full if the competition is cancelled or an organizer removes your team (except for breaking event rules). Teams can’t withdraw themselves; contact the organizer or ${ADMIN_CONTACT_EMAIL}.`
 }
