@@ -10,8 +10,20 @@ export type Photo = { src: string; alt: string; caption?: string; width: number;
 
 // A YouTube video shown at the top of the gallery. Only the video id is stored here: the video stays on YouTube.
 // The player loads from youtube-nocookie.com, and only after the visitor presses play.
-export type FeatureVideo = { youtubeId: string; title: string }
-export const FEATURE_VIDEO: FeatureVideo | null = null
+// availableFrom hides it until that moment (the page re-checks hourly, so no deploy is needed when it goes live).
+export type FeatureVideo = { youtubeId: string; title: string; availableFrom?: string }
+export const FEATURE_VIDEO: FeatureVideo | null = {
+  youtubeId: "qx6EqII2Si4",
+  title: "BlockBusters 2026 Recap",
+  availableFrom: "2026-12-23T00:00:00-05:00", // midnight, Toronto time
+}
+
+// The feature video, or null while there is none or it isn't time to show it yet.
+export function liveFeatureVideo(now: Date = new Date()): FeatureVideo | null {
+  if (!FEATURE_VIDEO) return null
+  if (FEATURE_VIDEO.availableFrom && now < new Date(FEATURE_VIDEO.availableFrom)) return null
+  return FEATURE_VIDEO
+}
 
 // Newest first. 2026 photos are from the BlockBusters Instagram (March 2026 posts).
 export const GALLERY_PHOTOS: Photo[] = [

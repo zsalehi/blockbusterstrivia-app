@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
-import { FEATURE_VIDEO, GALLERY_PHOTOS, INSTAGRAM_HANDLE, INSTAGRAM_URL } from '@/lib/gallery'
+import { GALLERY_PHOTOS, liveFeatureVideo, INSTAGRAM_HANDLE, INSTAGRAM_URL } from '@/lib/gallery'
 import { FeatureVideoPlayer } from './feature-video'
 import { externalProps } from '@/lib/links'
 
@@ -11,15 +11,19 @@ export const metadata: Metadata = {
   description: 'Photos from BlockBusters Trivia competitions in the Toronto community.',
 }
 
+// Rebuilt at most hourly, so a scheduled feature video appears on time without a deploy.
+export const revalidate = 3600
+
 export default function GalleryPage() {
+  const video = liveFeatureVideo()
   return (
     <>
       <PageHeader eyebrow="Gallery" title="Moments from the board" lead="Teams, finals and everything in between. For more, follow us on Instagram." />
       <div className="mx-auto max-w-6xl space-y-10 px-4 py-12">
-        {FEATURE_VIDEO && (
+        {video && (
           <section aria-labelledby="video-heading" className="mx-auto max-w-4xl space-y-3">
-            <h2 id="video-heading" className="font-brand text-2xl">{FEATURE_VIDEO.title}</h2>
-            <FeatureVideoPlayer video={FEATURE_VIDEO} />
+            <h2 id="video-heading" className="font-brand text-2xl">{video.title}</h2>
+            <FeatureVideoPlayer video={video} />
           </section>
         )}
         {GALLERY_PHOTOS.length ? (
