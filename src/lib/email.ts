@@ -79,7 +79,7 @@ function htmlToText(html: string): string {
     .trim()
 }
 
-type Message = { to: string; subject: string; html: string }
+type Message = { to: string; subject: string; html: string; replyTo?: string }
 
 let smtp: Transporter | undefined
 function smtpTransport() {

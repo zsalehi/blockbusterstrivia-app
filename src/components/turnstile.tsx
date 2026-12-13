@@ -40,8 +40,11 @@ export function Turnstile({
   onToken,
   onError,
   resetKey = 0,
+  action = 'login',
 }: {
   siteKey: string
+  /** Which form this protects; the server checks the token was made for this action. */
+  action?: string
   onToken: (token: string | null) => void
   onError?: (message: string) => void
   resetKey?: number
@@ -62,7 +65,7 @@ export function Turnstile({
         widget.current = window.turnstile.render(box.current, {
           sitekey: siteKey,
           theme: 'dark',
-          action: 'login',
+          action,
           callback: (token: string) => cb.current.onToken(token),
           'expired-callback': () => cb.current.onToken(null),
           'error-callback': () => {
@@ -77,7 +80,7 @@ export function Turnstile({
       if (widget.current && window.turnstile) window.turnstile.remove(widget.current)
       widget.current = null
     }
-  }, [siteKey])
+  }, [siteKey, action])
 
   useEffect(() => {
     if (resetKey && widget.current && window.turnstile) {

@@ -75,12 +75,9 @@ export default function Footer() {
                 </li>
               ))}
               <li>
-                <a
-                  href="mailto:info@blockbusterstrivia.com"
-                  className="transition-colors hover:text-foreground"
-                >
-                  info@blockbusterstrivia.com
-                </a>
+                <Link href="/contact" className="transition-colors hover:text-foreground">
+                  Contact us
+                </Link>
               </li>
             </ul>
           </div>
