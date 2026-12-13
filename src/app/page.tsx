@@ -4,9 +4,8 @@ import { Faq } from "@/components/faq";
 import { CtaBand } from "@/components/cta-band";
 import { HexGrid, HexPattern, type HexCell } from "@/components/hex-grid";
 import Image from "next/image";
-import { Logo } from "@/components/logo";
 import { STORE_URL, externalProps } from "@/lib/links";
-import { MERCH_PHOTO } from "@/lib/gallery";
+import { MERCH_PRODUCTS } from "@/lib/gallery";
 
 const HERO_BOARD: HexCell[] = [
   { col: 0, row: 0, label: "K", variant: "blue" },
@@ -191,21 +190,18 @@ export default function HomePage() {
               </Button>
             </div>
           </div>
-          {MERCH_PHOTO ? (
-            <Image
-              src={MERCH_PHOTO.src}
-              alt={MERCH_PHOTO.alt}
-              width={MERCH_PHOTO.width}
-              height={MERCH_PHOTO.height}
-              sizes="(min-width: 1024px) 50vw, 100vw"
-              className="h-full max-h-[420px] w-full object-cover"
-            />
-          ) : (
-            <div className="relative hidden min-h-64 items-center justify-center overflow-hidden bg-primary/10 lg:flex">
-              <HexPattern className="text-white/[0.05]" />
-              <Logo variant="lockup" lazy className="relative w-64" />
-            </div>
-          )}
+          <ul className="grid grid-cols-2 gap-px bg-border" aria-label="Featured merch">
+            {MERCH_PRODUCTS.map((p) => (
+              <li key={p.href} className="bg-white">
+                <a href={p.href} {...externalProps} className="group relative block">
+                  <Image src={p.src} alt="" width={800} height={800} sizes="(min-width: 1024px) 25vw, 50vw" className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                  <span className="absolute inset-x-2 bottom-2 rounded-md bg-background/85 px-2 py-1 text-center text-xs font-medium text-foreground backdrop-blur sm:text-sm">
+                    {p.name}<span className="sr-only"> (opens the store in a new tab)</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 

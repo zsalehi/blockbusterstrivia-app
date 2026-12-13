@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import Image from 'next/image'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
-import { GALLERY_PHOTOS, INSTAGRAM_HANDLE, INSTAGRAM_URL } from '@/lib/gallery'
+import { FEATURE_VIDEO, GALLERY_PHOTOS, INSTAGRAM_HANDLE, INSTAGRAM_URL } from '@/lib/gallery'
+import { FeatureVideoPlayer } from './feature-video'
 import { externalProps } from '@/lib/links'
 
 export const metadata: Metadata = {
@@ -15,6 +16,12 @@ export default function GalleryPage() {
     <>
       <PageHeader eyebrow="Gallery" title="Moments from the board" lead="Teams, finals and everything in between. For more, follow us on Instagram." />
       <div className="mx-auto max-w-6xl space-y-10 px-4 py-12">
+        {FEATURE_VIDEO && (
+          <section aria-labelledby="video-heading" className="mx-auto max-w-4xl space-y-3">
+            <h2 id="video-heading" className="font-brand text-2xl">{FEATURE_VIDEO.title}</h2>
+            <FeatureVideoPlayer video={FEATURE_VIDEO} />
+          </section>
+        )}
         {GALLERY_PHOTOS.length ? (
           // CSS columns give a masonry layout, so portrait and landscape photos sit together without cropping.
           <ul className="columns-1 gap-4 sm:columns-2 lg:columns-3">
