@@ -19,7 +19,7 @@ points to each competition for what isn't.
 | Answering | Multiple choice (3 options, all starting with the letter) with a real buzz race against the computer |
 | Demo questions | 8 from the 2024–25 question bank, 4 Islamic and 4 general, picked at random each play (list below) |
 | Fixed rules | 10 seconds to answer; buzz, steal, neutral block (true at every competition) |
-| "Usually" rules | Per-game time limit (8 minutes last year): if time runs out the team closest to completing its path wins, a tie goes to a one-question sudden death. Tiebreakers in standings are per competition |
+| "Usually" rules | Per-game time limit (length set per competition): if time runs out the team closest to completing its path wins, a tie goes to a one-question sudden death. Tiebreakers in standings are per competition |
 | Competition rules | New per-competition "Format & rules" text plus an optional "Rules document" link, editable by organizers |
 | Future | Full mini-game vs the computer becomes a separate companion app later; keep demo logic reusable |
 

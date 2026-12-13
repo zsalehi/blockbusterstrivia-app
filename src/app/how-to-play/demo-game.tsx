@@ -46,6 +46,19 @@ const REPLAY_STEP_MS = 650
 
 const between = ([a, b]: readonly [number, number]) => a + Math.random() * (b - a)
 
+// Real boards don't number blocks in order. The first render uses this fixed scramble so the server
+// and browser agree; each new round reshuffles. Index = board position - 1, value = number shown.
+const FIRST_LABELS = [7, 2, 9, 4, 1, 6, 3, 8, 5]
+
+function shuffledLabels() {
+  const labels = Array.from({ length: BOARD_COLS * BOARD_ROWS }, (_, i) => i + 1)
+  for (let i = labels.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[labels[i], labels[j]] = [labels[j], labels[i]]
+  }
+  return labels
+}
+
 /** A random demo question, never the same one twice in a row. */
 function randomQuestionIndex(last: number) {
   const i = Math.floor(Math.random() * DEMO_QUESTIONS.length)
@@ -101,6 +114,8 @@ export function DemoGame() {
   const [replay, setReplay] = useState<{ index: number; path: number[] | null } | null>(null)
   const [secondsLeft, setSecondsLeft] = useState(ANSWER_SECONDS)
   const lastQuestion = useRef(-1)
+  const [labels, setLabels] = useState(FIRST_LABELS)
+  const label = (block: number) => labels[block - 1]
   const reduced = useReducedMotion()
   const statusRef = useRef<HTMLDivElement>(null)
 
@@ -174,6 +189,7 @@ export function DemoGame() {
   function playAgain() {
     setReplay(null)
     setReplayOwners(new Map())
+    setLabels(shuffledLabels())
     dispatch({ type: 'reset' })
   }
 
@@ -217,7 +233,7 @@ export function DemoGame() {
                   fontFamily="var(--font-bebas), sans-serif"
                   opacity={owner && owner !== 'neutral' ? 0.85 : 1}
                 >
-                  {c.n}
+                  {label(c.n)}
                 </text>
               </g>
             )
@@ -230,7 +246,7 @@ export function DemoGame() {
               key={c.n}
               type="button"
               onClick={() => pick(c.n)}
-              aria-label={`Block ${c.n}`}
+              aria-label={`Block ${label(c.n)}`}
               className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-brand-yellow"
               style={{
                 left: `${((c.cx - VIEW.x) / VIEW.w) * 100}%`,
@@ -277,7 +293,7 @@ export function DemoGame() {
           </div>
         ) : (
           <div className="space-y-5">
-            <p className="eyebrow">Block {state.block} &middot; Letter {state.question.letter}</p>
+            <p className="eyebrow">Block {label(state.block)} &middot; Letter {state.question.letter}</p>
             <p className="text-xl leading-snug font-medium text-balance">
               &ldquo;<QuestionText text={state.question.question} letter={state.question.letter} />&rdquo;
             </p>

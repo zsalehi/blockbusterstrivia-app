@@ -31,7 +31,7 @@ const RULES: { title: string; body: React.ReactNode }[] = [
   },
   {
     title: 'When time runs out',
-    body: 'Most competitions put a time limit on each game (8 minutes last year). If nobody has completed a path when time is up, the team closest to completing theirs wins. A tie is decided by a one-question sudden death. Check your competition’s page for its exact limit.',
+    body: 'Most competitions put a time limit on each game. If nobody has completed a path when time is up, the team closest to completing theirs wins. A tie is decided by a one-question sudden death. Check your competition’s page for its exact limit.',
   },
 ]
 
