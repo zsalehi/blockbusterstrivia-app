@@ -15,7 +15,7 @@ export type FeatureVideo = { youtubeId: string; title: string; availableFrom?: s
 export const FEATURE_VIDEO: FeatureVideo | null = {
   youtubeId: "qx6EqII2Si4",
   title: "BlockBusters 2026 Recap",
-  availableFrom: "2026-12-23T00:00:00-05:00", // midnight, Toronto time
+  availableFrom: "2026-12-22T00:00:00-05:00", // midnight, Toronto time
 }
 
 // The feature video, or null while there is none or it isn't time to show it yet.
