@@ -10,10 +10,15 @@ import {
   formatMoney,
   HOLD_MINUTES,
   needsConfirmation,
+  normalizeReceipt,
+  checkReceipt,
   paymentModeLabel,
   type PaymentMode,
+  type ReceiptDetails,
 } from "./payment-rules"
 import { siteUrl } from "./site-url"
+import { assertAdmin } from "./authz"
+import { csvCell } from "./csv"
 import { createPaymentLink, dashboardPaymentUrl, deletePaymentLinks, squareConfigured, verifyWebhookSignature } from "./square"
 import type { SessionUser } from "./session"
 import {
@@ -53,9 +58,13 @@ type CheckoutTeam = {
 export async function startCheckout(
   user: SessionUser,
   teamId: string,
-  input: { amountCents: number; confirmed?: boolean }
+  input: { amountCents: number; confirmed?: boolean; receipt?: ReceiptDetails | null }
 ): Promise<{ url: string }> {
   if (!squareConfigured()) throw new UserError(`Online payment isn’t set up yet. Please email ${ADMIN_CONTACT_EMAIL}.`)
+  // Checked before anything is locked or written, so a typo costs nothing.
+  const receipt = input.receipt ? normalizeReceipt(input.receipt) : null
+  const receiptProblem = receipt && checkReceipt(receipt)
+  if (receiptProblem) throw new UserError(receiptProblem)
 
   const prepared = await withTransaction(async (db) => {
     const team = (await db.query<CheckoutTeam>(
@@ -76,6 +85,8 @@ export async function startCheckout(
     if (needsConfirmation(input.amountCents, team.payment_min_cents!) && !input.confirmed) {
       throw new UserError(`Please confirm the amount of ${formatMoney(input.amountCents)}.`)
     }
+    // Only donations get tax receipts; an entry fee is a purchase.
+    const r = team.payment_mode === "donation" ? receipt : null
 
     // Same lock as registration, so a renewed hold and a new registration can't both take the last spot.
     await db.query(`select pg_advisory_xact_lock(hashtext($1))`, [`register:${team.competition_id}`])
@@ -102,10 +113,12 @@ export async function startCheckout(
     )
     const { rows: pay } = await db.query<{ id: string }>(
       `insert into payments (team_id, competition_id, organization_id, team_name, competition_title, payment_mode,
-                             captain_user_id, captain_email, amount_cents)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+                             captain_user_id, captain_email, amount_cents, receipt_requested, receipt_name, receipt_email,
+                             receipt_address, receipt_city, receipt_province, receipt_postal_code)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) returning id`,
       [team.id, team.competition_id, team.organization_id, team.name, team.competition_title, team.payment_mode,
-       user.id, user.email.toLowerCase(), input.amountCents]
+       user.id, user.email.toLowerCase(), input.amountCents, !!r, r?.name ?? null, r?.email ?? null,
+       r?.address ?? null, r?.city ?? null, r?.province ?? null, r?.postalCode ?? null]
     )
     return { team, paymentId: pay[0].id, oldLinks: old.map((o) => o.square_payment_link_id), holdUntil: holdRows[0].hold_expires_at }
   })
@@ -162,10 +175,19 @@ export async function cancelUnpaidTeam(user: SessionUser, teamId: string): Promi
 // ---------- webhook ----------
 
 type SquareMoney = { amount?: number; currency?: string }
+type SquarePayment = {
+  id: string
+  order_id?: string
+  status?: string
+  amount_money?: SquareMoney
+  // What the payer typed on Square's checkout. Square sends only the name in billing_address, never a street.
+  buyer_email_address?: string
+  billing_address?: { first_name?: string; last_name?: string }
+}
 type SquareEvent = {
   event_id?: string
   type?: string
-  data?: { object?: { payment?: { id: string; order_id?: string; status?: string; amount_money?: SquareMoney }; refund?: { id: string; payment_id?: string; status?: string; amount_money?: SquareMoney } } }
+  data?: { object?: { payment?: SquarePayment; refund?: { id: string; payment_id?: string; status?: string; amount_money?: SquareMoney } } }
 }
 
 type PaymentRow = {
@@ -225,7 +247,7 @@ export async function handleSquareWebhook(rawBody: string, signature: string | n
   return { status: 200, body: "ok" }
 }
 
-async function onPayment(db: PoolClient, p: NonNullable<NonNullable<NonNullable<SquareEvent["data"]>["object"]>["payment"]>, after: AfterCommit) {
+async function onPayment(db: PoolClient, p: SquarePayment, after: AfterCommit) {
   if (!p.order_id) return
   // Payments from the Square store share this account: anything that isn't one of our orders is ignored.
   const row = (await db.query<PaymentRow>(
@@ -237,6 +259,16 @@ async function onPayment(db: PoolClient, p: NonNullable<NonNullable<NonNullable<
   if (!row) return
 
   if (!row.square_payment_id) await db.query(`update payments set square_payment_id = $2 where id = $1`, [row.id, p.id])
+  // Who actually paid, as Square reports it: a cross-check for the tax receipt details, and the only
+  // name and email we have when no receipt was asked for. Later events may fill in what earlier ones lacked.
+  const payerName = [p.billing_address?.first_name, p.billing_address?.last_name].map((x) => x?.trim()).filter(Boolean).join(" ") || null
+  const payerEmail = p.buyer_email_address?.trim().toLowerCase() || null
+  if (payerName || payerEmail) {
+    await db.query(
+      `update payments set payer_name = coalesce($2, payer_name), payer_email = coalesce($3, payer_email) where id = $1`,
+      [row.id, payerName, payerEmail]
+    )
+  }
 
   if (p.status === "COMPLETED" && row.status !== "completed") {
     await completePayment(db, { ...row, square_payment_id: p.id }, p.amount_money?.amount ?? row.amount_cents, after)
@@ -390,6 +422,27 @@ export async function resolveAlert(paymentId: string): Promise<void> {
 }
 
 export { dashboardPaymentUrl }
+
+// Every completed donation, for Volunteers for Humanity to issue tax receipts from. Rows with no receipt
+// details are kept (marked "no") so the totals reconcile with Square; refunds are listed so they're skipped.
+export async function taxReceiptsCsv(actor: SessionUser): Promise<string> {
+  await assertAdmin(actor)
+  const rows = await query<Record<string, unknown>>(
+    `select to_char(paid_at at time zone 'America/Toronto', 'YYYY-MM-DD') as paid_on,
+            case when receipt_requested then 'yes' else 'no' end as receipt_requested,
+            receipt_name, receipt_email, receipt_address, receipt_city, receipt_province, receipt_postal_code,
+            to_char(amount_cents / 100.0, 'FM999990.00') as amount, refund_status,
+            to_char(refunded_cents / 100.0, 'FM999990.00') as refunded,
+            competition_title, team_name, payer_name, payer_email, captain_email, square_payment_id
+       from payments where status = 'completed' and payment_mode = 'donation'
+      order by paid_at`
+  )
+  const header = ["Paid on", "Receipt requested", "Donor name", "Donor email", "Street address", "City", "Province", "Postal code",
+    "Amount (CAD)", "Refund status", "Refunded (CAD)", "Competition", "Team", "Payer name (Square)", "Payer email (Square)",
+    "Captain email", "Square payment ID"]
+  const lines = [header, ...rows.map((r) => Object.values(r))]
+  return lines.map((l) => l.map(csvCell).join(",")).join("\r\n") + "\r\n"
+}
 
 // ---------- emails ----------
 

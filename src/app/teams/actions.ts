@@ -11,6 +11,7 @@ import {
   type MemberInput,
 } from '@/lib/team-service'
 import { cancelUnpaidTeam, startCheckout } from '@/lib/payment-service'
+import type { ReceiptDetails } from '@/lib/payment-rules'
 
 export type { ActionResult }
 
@@ -47,8 +48,8 @@ export async function updateLogoAction(teamId: string, logoUrl: string) {
   })
 }
 
-export async function startCheckoutAction(teamId: string, amountCents: number, confirmed: boolean) {
-  return run((user) => startCheckout(user, teamId, { amountCents, confirmed }))
+export async function startCheckoutAction(teamId: string, amountCents: number, confirmed: boolean, receipt: ReceiptDetails | null) {
+  return run((user) => startCheckout(user, teamId, { amountCents, confirmed, receipt }))
 }
 
 export async function cancelUnpaidTeamAction(teamId: string) {

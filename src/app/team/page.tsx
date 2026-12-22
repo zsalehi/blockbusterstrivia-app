@@ -10,7 +10,7 @@ import { TeamLogo } from '@/components/team-logo'
 import { Button } from '@/components/ui/button'
 import { AddMembersForm, InviteActions, LogoForm, RemoveMemberButton } from './team-controls'
 import { ageRuleFor, ageRuleText } from '@/lib/validation'
-import { formatMoney, paymentModeLabel, paymentOptions, type CompetitionPayment } from '@/lib/payment-rules'
+import { EMPTY_RECEIPT, formatMoney, paymentModeLabel, paymentOptions, type CompetitionPayment, type ReceiptDetails } from '@/lib/payment-rules'
 import { formatDate } from '@/lib/tz'
 import { PaymentPanel, PaymentProcessing } from './payment-panel'
 import { checkInQrDataUrl } from '@/lib/check-in-qr'
@@ -92,6 +92,15 @@ export default async function TeamPage({
 
   const isCaptain = team.captain_user_id === user.id
   const awaitingPayment = team.payment_status === 'awaiting_payment'
+  // Pre-fill the tax receipt form with what this captain entered last time, so returning donors don't retype it.
+  const receiptDefaults: ReceiptDetails = awaitingPayment && isCaptain && team.payment_mode === 'donation'
+    ? (await queryOne<ReceiptDetails>(
+        `select receipt_name as name, receipt_email as email, receipt_address as address, receipt_city as city,
+                receipt_province as province, receipt_postal_code as "postalCode"
+           from payments where captain_user_id = $1 and receipt_requested order by created_at desc limit 1`,
+        [user.id]
+      )) ?? { ...EMPTY_RECEIPT, email: user.email }
+    : EMPTY_RECEIPT
   const holdActive = team.hold_active
   const ageRule = ageRuleFor(team)
 
@@ -141,6 +150,7 @@ export default async function TeamPage({
             options={paymentOptions(team)}
             purpose={team.payment_purpose ?? ''}
             holdText={holdActive ? formatDate(team.hold_expires_at!, 'dateTime') : null}
+            receiptDefaults={receiptDefaults}
           />
         )}
         {team.payment_status === 'paid' && (

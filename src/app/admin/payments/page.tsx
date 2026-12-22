@@ -55,6 +55,10 @@ export default async function AdminPayments() {
        from payments where status = 'completed'
       group by competition_id order by max(paid_at) desc`
   )
+  const receipts = (await query<{ with_details: number; without: number }>(
+    `select count(*) filter (where receipt_requested)::int as with_details, count(*) filter (where not receipt_requested)::int as without
+       from payments where status = 'completed' and payment_mode = 'donation' and refund_status <> 'refunded'`
+  ))[0]
   const recent = await query<{ id: string; team_name: string; competition_title: string; amount_cents: number; status: string; refund_status: string; created_at: Date }>(
     `select id, team_name, competition_title, amount_cents, status, refund_status, created_at
        from payments where status in ('completed', 'pending') order by created_at desc limit 40`
@@ -136,6 +140,17 @@ export default async function AdminPayments() {
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-display text-xl font-semibold">Tax receipts</h2>
+        <p className="text-sm text-muted-foreground">
+          Donors enter their name, email and mailing address before paying. Download every completed donation to send to the charity that issues the receipts.
+          {receipts.with_details + receipts.without > 0 && (
+            <> {receipts.with_details} with receipt details{receipts.without ? `, ${receipts.without} without (paid before this was asked, or declined)` : ''}.</>
+          )}
+        </p>
+        <a href="/admin/payments/tax-receipts" className="inline-block text-sm text-brand-blue hover:underline" download>Download donations (CSV)</a>
       </section>
 
       <section className="space-y-3">

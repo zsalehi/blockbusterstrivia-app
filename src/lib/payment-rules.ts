@@ -63,3 +63,52 @@ export function refundPolicyText(mode: PaymentMode): string {
     ? "This is a donation and can’t be refunded."
     : `Entry fees are refunded in full if the competition is cancelled or an organizer removes your team (except for breaking event rules). Teams can’t withdraw themselves; contact the organizer or ${ADMIN_CONTACT_EMAIL}.`
 }
+
+// ---------- tax receipts (donations only) ----------
+// Volunteers for Humanity issues the receipts; a Canadian donation receipt needs the donor's name and address.
+
+export const PROVINCES = [
+  ["AB", "Alberta"], ["BC", "British Columbia"], ["MB", "Manitoba"], ["NB", "New Brunswick"],
+  ["NL", "Newfoundland and Labrador"], ["NS", "Nova Scotia"], ["NT", "Northwest Territories"], ["NU", "Nunavut"],
+  ["ON", "Ontario"], ["PE", "Prince Edward Island"], ["QC", "Quebec"], ["SK", "Saskatchewan"], ["YT", "Yukon"],
+] as const
+
+export type ReceiptDetails = {
+  name: string
+  email: string
+  address: string
+  city: string
+  province: string
+  postalCode: string
+}
+
+export const EMPTY_RECEIPT: ReceiptDetails = { name: "", email: "", address: "", city: "", province: "ON", postalCode: "" }
+
+const POSTAL_CODE = /^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] ?\d[ABCEGHJ-NPRSTV-Z]\d$/i
+
+// Tidies what a person typed: trims, and writes the postal code as "M5V 2T6". Anything that isn't
+// text (a server action can be sent anything) becomes "", which checkReceipt then rejects.
+export function normalizeReceipt(r: ReceiptDetails): ReceiptDetails {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "")
+  const pc = text(r?.postalCode).toUpperCase().replace(/ /g, "")
+  return {
+    name: text(r?.name),
+    email: text(r?.email).toLowerCase(),
+    address: text(r?.address),
+    city: text(r?.city),
+    province: text(r?.province).toUpperCase(),
+    postalCode: pc.length === 6 ? `${pc.slice(0, 3)} ${pc.slice(3)}` : pc,
+  }
+}
+
+// The first problem with the receipt details, or null when they're complete. Expects normalized input.
+export function checkReceipt(r: ReceiptDetails): string | null {
+  if (r.name.length < 2) return "Enter the full name for the tax receipt."
+  if (r.name.length > 120) return "That name is too long."
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email) || r.email.length > 254) return "Enter a valid email for the tax receipt."
+  if (r.address.length < 3 || r.address.length > 200) return "Enter the street address for the tax receipt."
+  if (r.city.length < 2 || r.city.length > 100) return "Enter the city for the tax receipt."
+  if (!PROVINCES.some(([code]) => code === r.province)) return "Choose a province or territory."
+  if (!POSTAL_CODE.test(r.postalCode)) return "Enter a valid Canadian postal code, like M5V 2T6."
+  return null
+}

@@ -13,6 +13,7 @@ import {
 } from "./authz"
 import { MAX_PAYMENT_CENTS, PAYMENT_MODES, formatMoney, parseDollars, type PaymentMode } from "./payment-rules"
 import { onTeamRemoved } from "./payment-service"
+import { csvCell } from "./csv"
 import { UserError } from "./team-service"
 import { MAX_DAYS, MAX_DAY_HOURS } from "./attendance-rules"
 import { LOCATION_TYPES, normalizePostalCode, type CompetitionLocation, type LocationType } from "./location"
@@ -602,13 +603,6 @@ export async function competitionRoster(competitionId: string): Promise<RosterRo
       order by t.name, (tm.role = 'captain') desc, tm.full_name`,
     [competitionId]
   )
-}
-
-function csvCell(v: unknown): string {
-  let s = v === null || v === undefined ? "" : String(v)
-  // Stop spreadsheet apps from treating user-entered text as a formula.
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
 export async function competitionRosterCsv(actor: SessionUser, competitionId: string): Promise<{ csv: string; title: string }> {

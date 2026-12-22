@@ -7,7 +7,18 @@ import { Status, useAction } from '@/components/action-ui'
 import { ConfirmButton } from '@/components/confirm-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { checkAmount, formatMoney, needsConfirmation, parseDollars, refundPolicyText, type PaymentMode } from '@/lib/payment-rules'
+import {
+  checkAmount,
+  checkReceipt,
+  formatMoney,
+  needsConfirmation,
+  normalizeReceipt,
+  parseDollars,
+  PROVINCES,
+  refundPolicyText,
+  type PaymentMode,
+  type ReceiptDetails,
+} from '@/lib/payment-rules'
 
 type Props = {
   teamId: string
@@ -16,10 +27,14 @@ type Props = {
   options: number[]
   purpose: string
   holdText: string | null // "7:42 p.m." while the hold is active; null once it has run out
+  receiptDefaults: ReceiptDetails // the captain's details from their last donation, or just their email
 }
 
+const selectClass =
+  'border-input h-9 w-full rounded-md border bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30'
+
 // The captain picks an amount and goes to Square's hosted checkout. Card details never touch our site.
-export function PaymentPanel({ teamId, mode, minCents, options, purpose, holdText }: Props) {
+export function PaymentPanel({ teamId, mode, minCents, options, purpose, holdText, receiptDefaults }: Props) {
   const [choice, setChoice] = useState<number | 'other'>(options[0])
   const [other, setOther] = useState('')
   const { pending, error, run } = useAction()
@@ -28,10 +43,23 @@ export function PaymentPanel({ teamId, mode, minCents, options, purpose, holdTex
   const parsed = choice === 'other' ? parseDollars(other) : ({ ok: true, cents: choice } as const)
   const cents = parsed.ok ? parsed.cents : 0
   const problem = !parsed.ok ? (other ? parsed.error : null) : checkAmount(cents, minCents)
-  const canPay = parsed.ok && !problem
 
-  const pay = (confirmed: boolean) =>
-    run(() => startCheckoutAction(teamId, cents, confirmed), { refresh: false, onOk: (res) => window.location.assign(res.url) })
+  // Donations only: who the tax receipt is made out to. Whoever pays may not be the captain.
+  const offersReceipt = mode === 'donation'
+  const [wantsReceipt, setWantsReceipt] = useState(true)
+  const [receipt, setReceipt] = useState<ReceiptDetails>(receiptDefaults)
+  const [tried, setTried] = useState(false) // show receipt errors only once they try to pay
+  const setField = (k: keyof ReceiptDetails) => (e: { target: { value: string } }) => setReceipt((r) => ({ ...r, [k]: e.target.value }))
+  const receiptToSend = offersReceipt && wantsReceipt ? normalizeReceipt(receipt) : null
+  const receiptProblem = receiptToSend && checkReceipt(receiptToSend)
+
+  const canPay = parsed.ok && !problem // an incomplete receipt is reported on click, so they can see why
+
+  const pay = (confirmed: boolean) => {
+    setTried(true)
+    if (receiptProblem) return
+    run(() => startCheckoutAction(teamId, cents, confirmed, receiptToSend), { refresh: false, onOk: (res) => window.location.assign(res.url) })
+  }
 
   return (
     <section aria-labelledby="pay-heading" className="space-y-5 rounded-xl border border-brand-yellow/40 bg-card p-5">
@@ -70,6 +98,54 @@ export function PaymentPanel({ teamId, mode, minCents, options, purpose, holdTex
         )}
         {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
       </fieldset>
+
+      {offersReceipt && (
+        <fieldset className="space-y-3">
+          <legend className="text-sm font-medium">Tax receipt</legend>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={wantsReceipt} onChange={(e) => setWantsReceipt(e.target.checked)} className="size-4 accent-brand-red" />
+            Send a tax receipt for this donation
+          </label>
+          {wantsReceipt && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                The receipt is made out to the person paying and emailed to them. If someone else is paying, enter their details.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5">
+                  <span className="text-sm">Full name</span>
+                  <Input autoComplete="name" value={receipt.name} onChange={setField('name')} />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm">Email</span>
+                  <Input type="email" autoComplete="email" value={receipt.email} onChange={setField('email')} />
+                </label>
+                <label className="space-y-1.5 sm:col-span-2">
+                  <span className="text-sm">Street address</span>
+                  <Input autoComplete="street-address" value={receipt.address} onChange={setField('address')} />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-sm">City</span>
+                  <Input autoComplete="address-level2" value={receipt.city} onChange={setField('city')} />
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="space-y-1.5">
+                    <span className="text-sm">Province</span>
+                    <select className={selectClass} autoComplete="address-level1" value={receipt.province} onChange={setField('province')}>
+                      {PROVINCES.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+                    </select>
+                  </label>
+                  <label className="space-y-1.5">
+                    <span className="text-sm">Postal code</span>
+                    <Input autoComplete="postal-code" value={receipt.postalCode} onChange={setField('postalCode')} />
+                  </label>
+                </div>
+              </div>
+              {tried && receiptProblem && <p role="alert" className="text-sm text-destructive">{receiptProblem}</p>}
+            </>
+          )}
+        </fieldset>
+      )}
 
       <p className="text-xs text-muted-foreground">{refundPolicyText(mode)} You’ll pay on Square’s secure checkout page, in Canadian dollars. <a href="/terms#refunds" target="_blank" className="underline hover:text-foreground">Refund policy</a></p>
 
