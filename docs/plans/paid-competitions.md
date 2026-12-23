@@ -42,7 +42,9 @@ Square payment links don't expire on their own. If a captain pays an old link af
 
 ### Edge case: stale unpaid teams
 
-An expired unpaid team still holds its name (`unique(competition_id, name)`) and its members (one-team-per-competition trigger). When a new registration collides with a team whose hold expired more than 60 minutes ago and that never paid, delete the stale team inside the same transaction. No cron job is needed.
+An expired unpaid team still holds its name (`unique(competition_id, name)`) and its members (one-team-per-competition trigger). When a new registration collides with a team whose hold expired more than 60 minutes ago and that never paid, the stale team is archived inside the same transaction.
+
+Update 2026-12-23 (`db/011_unpaid_team_cleanup.sql`, `src/lib/unpaid-teams.ts`): an hourly job inside the app emails the captain of a team still unpaid 24 hours after registering, then archives the team 48 hours after that email. Archiving copies a minimal record (name, captain, roster names/emails, no phone or DOB) into `archived_teams` and deletes the live team, which frees its name and players. Organizers see these under "Removed for non-payment", with "Registered again" when the captain or name comes back, and the admin registration email flags it. Unpaid teams with an expired hold no longer count in any "X / max teams" figure or appear on the public team list. The job runs only where `JOBS_ENABLED=true` (set in docker-compose.yml).
 
 ## Schema sketch (`db/007_payments.sql; location is db/005_location.sql, parent emails db/006_guardian_email.sql`)
 

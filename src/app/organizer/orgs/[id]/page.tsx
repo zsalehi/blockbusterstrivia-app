@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { query, queryOne } from '@/lib/db'
+import { spotsTakenSql } from '@/lib/team-status'
 import { UUID_RE, requireOrganizerPage, roleIn } from '@/lib/authz'
 import { Button } from '@/components/ui/button'
 import { AddMemberForm, OrgSettingsForm, RemoveMemberButton } from '../../organizer-controls'
@@ -27,7 +28,7 @@ export default async function OrgPage({ params }: { params: Promise<{ id: string
     [id]
   )
   const comps = await query<{ id: string; title: string; status: string; teams: number }>(
-    `select c.id, c.title, c.status, (select count(*)::int from teams t where t.competition_id = c.id) as teams
+    `select c.id, c.title, c.status, ${spotsTakenSql()} as teams
        from competitions c where c.organization_id = $1 order by c.start_at desc nulls last`,
     [id]
   )

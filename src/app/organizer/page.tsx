@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { formatDate } from '@/lib/tz'
 import { query } from '@/lib/db'
+import { spotsTakenSql } from '@/lib/team-status'
 import { requireOrganizerPage } from '@/lib/authz'
 import { Button } from '@/components/ui/button'
 
@@ -15,7 +16,7 @@ export default async function OrganizerHome() {
     : viewer.orgs
   const comps = await query<{ id: string; organization_id: string | null; title: string; status: string; start_at: Date | null; teams: number; max_teams: number | null }>(
     `select c.id, c.organization_id, c.title, c.status, c.start_at, c.max_teams,
-            (select count(*)::int from teams t where t.competition_id = c.id) as teams
+            ${spotsTakenSql()} as teams
        from competitions c
       where $1 or c.organization_id in (select organization_id from organization_members where user_id = $2)
       order by c.start_at desc nulls last`,

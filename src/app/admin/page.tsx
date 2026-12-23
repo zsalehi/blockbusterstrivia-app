@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { query, queryOne } from '@/lib/db'
+import { holdsSpot, spotsTakenSql } from '@/lib/team-status'
 import { requireAdminPage } from '@/lib/authz'
 import { formatDate } from '@/lib/tz'
 
@@ -11,12 +12,12 @@ export default async function AdminHome() {
     `select (select count(*)::int from "user") as users,
             (select count(*)::int from organizations) as orgs,
             (select count(*)::int from competitions) as competitions,
-            (select count(*)::int from teams) as teams,
+            (select count(*)::int from teams where ${holdsSpot()}) as teams,
             (select count(*)::int from team_members) as players,
             (select count(*)::int from team_invitations where status = 'pending' and expires_at > now()) as pending_invites`
   ))!
   const open = await query<{ id: string; title: string; org: string | null; teams: number; max_teams: number | null }>(
-    `select c.id, c.title, o.name as org, c.max_teams, (select count(*)::int from teams t where t.competition_id = c.id) as teams
+    `select c.id, c.title, o.name as org, c.max_teams, ${spotsTakenSql()} as teams
        from competitions c left join organizations o on o.id = c.organization_id
       where c.status <> 'complete' order by c.start_at nulls last limit 8`
   )

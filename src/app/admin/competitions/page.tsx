@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { formatDate } from '@/lib/tz'
 import { query } from '@/lib/db'
+import { spotsTakenSql } from '@/lib/team-status'
 import { requireAdminPage } from '@/lib/authz'
 
 export const metadata: Metadata = { title: 'Competitions' }
@@ -11,7 +12,7 @@ export default async function AdminCompetitions() {
   await requireAdminPage('/admin/competitions')
   const rows = await query<{ id: string; title: string; status: string; org: string | null; start_at: Date | null; teams: number; max_teams: number | null }>(
     `select c.id, c.title, c.status, c.start_at, c.max_teams, o.name as org,
-            (select count(*)::int from teams t where t.competition_id = c.id) as teams
+            ${spotsTakenSql()} as teams
        from competitions c left join organizations o on o.id = c.organization_id
       order by c.start_at desc nulls last`
   )

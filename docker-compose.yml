@@ -44,6 +44,8 @@ services:
       SQUARE_ACCESS_TOKEN: ${SQUARE_ACCESS_TOKEN:-}
       SQUARE_LOCATION_ID: ${SQUARE_LOCATION_ID:-}
       SQUARE_WEBHOOK_SIGNATURE_KEY: ${SQUARE_WEBHOOK_SIGNATURE_KEY:-}
+      # Hourly jobs inside the app (reminding and archiving unpaid teams). Set to false to pause them.
+      JOBS_ENABLED: ${JOBS_ENABLED:-true}
       # Cloudflare Turnstile bot check on the login form; off while blank.
       TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}

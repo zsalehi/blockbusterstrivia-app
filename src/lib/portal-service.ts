@@ -2,6 +2,7 @@ import "server-only"
 import type { PoolClient } from "pg"
 import { revalidatePath } from "next/cache"
 import { isUniqueViolation, query, queryOne, withTransaction } from "./db"
+import { holdsSpot } from "./team-status"
 import {
   assertAdmin,
   assertCompetitionAccess,
@@ -496,7 +497,7 @@ export async function updateCompetition(actor: SessionUser, competitionId: strin
     }
   }
   if (c.max_teams !== null) {
-    const { n } = (await queryOne<{ n: number }>(`select count(*)::int n from teams where competition_id = $1`, [competitionId]))!
+    const { n } = (await queryOne<{ n: number }>(`select count(*)::int n from teams where competition_id = $1 and ${holdsSpot()}`, [competitionId]))!
     if (c.max_teams < n) throw new UserError(`${n} teams are already registered, so the limit can’t be lower than ${n}.`)
   }
   await withTransaction(async (db) => {

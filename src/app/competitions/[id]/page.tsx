@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation'
 import { formatDate } from '@/lib/tz'
 import { getSessionUser } from '@/lib/session'
 import { query, queryOne } from '@/lib/db'
+import { isConfirmed } from '@/lib/team-status'
 import { isRegistrationOpen } from '@/lib/competition'
 import { PageHeader } from '@/components/page-header'
 import { TeamLogo } from '@/components/team-logo'
@@ -41,7 +42,7 @@ export default async function CompetitionDetailPage({ params }: { params: Promis
 
   const user = await getSessionUser()
   const teams = await query<{ id: string; name: string; logo_url: string | null }>(
-    `select id, name, logo_url from teams where competition_id = $1 order by name`,
+    `select id, name, logo_url from teams where competition_id = $1 and ${isConfirmed()} order by name`,
     [comp.id]
   )
   const myTeam = user

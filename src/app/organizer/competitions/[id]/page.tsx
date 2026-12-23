@@ -12,6 +12,7 @@ import type { CompetitionLocation } from '@/lib/location'
 import { formatMoney, type CompetitionPayment } from '@/lib/payment-rules'
 import { MIN_PLAYERS_PRESENT } from '@/lib/attendance-rules'
 import { formatDate } from '@/lib/tz'
+import { REMIND_AFTER_HOURS, REMOVE_AFTER_REMINDER_HOURS } from '@/lib/unpaid-rules'
 
 export const metadata: Metadata = { title: 'Manage competition' }
 export const dynamic = 'force-dynamic'
@@ -57,8 +58,9 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
     teams.set(r.team_id, t)
   }
   const payState = new Map(
-    (await query<{ id: string; payment_status: string; held: boolean; paid_cents: number }>(
+    (await query<{ id: string; payment_status: string; held: boolean; paid_cents: number; removal_at: Date | null }>(
       `select t.id, t.payment_status, coalesce(t.hold_expires_at > now(), false) as held,
+              t.unpaid_reminder_sent_at + make_interval(hours => ${REMOVE_AFTER_REMINDER_HOURS}) as removal_at,
               coalesce((select sum(amount_cents) from payments p where p.team_id = t.id and p.status = 'completed'), 0)::int as paid_cents
          from teams t where t.competition_id = $1`,
       [id]
@@ -72,11 +74,26 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
     if (p.payment_status === 'paid') return { text: `Paid ${formatMoney(p.paid_cents)}`, tone: 'text-emerald-400' }
     if (p.payment_status === 'paid_over_capacity') return { text: `Paid ${formatMoney(p.paid_cents)}, over capacity (admin decision)`, tone: 'text-brand-yellow' }
     if (p.payment_status === 'awaiting_payment') {
-      return { text: p.held ? 'Awaiting payment (spot held)' : 'Unpaid, hold expired (not counted)', tone: 'text-muted-foreground' }
+      if (p.held) return { text: 'Awaiting payment (spot held)', tone: 'text-muted-foreground' }
+      return {
+        text: p.removal_at
+          ? `Unpaid, not counted · reminder sent, removed after ${formatDate(p.removal_at, 'dateTime')}`
+          : 'Unpaid, hold expired (not counted)',
+        tone: 'text-muted-foreground',
+      }
     }
     return null
   }
   const players = roster.filter((r) => r.member_id).length
+  const archived = await query<{ id: string; team_name: string; captain_email: string | null; registered_at: Date | null; archived_at: Date; reason: string; roster: { full_name: string; role: string }[]; back: boolean }>(
+    `select a.id, a.team_name, a.captain_email, a.registered_at, a.archived_at, a.reason, a.roster,
+            exists (select 1 from teams t where t.competition_id = a.competition_id
+                      and (t.captain_user_id = a.captain_user_id or lower(t.name) = lower(a.team_name))) as back
+       from archived_teams a where a.competition_id = $1 order by a.archived_at desc`,
+    [id]
+  )
+  // Same rule as registration's max_teams check: unpaid teams whose hold ran out don't count.
+  const spotsHeld = [...teams.keys()].filter((t) => { const p = payState.get(t); return !p || p.payment_status !== 'awaiting_payment' || p.held }).length
   const pendingExceptions = roster.filter((r) => r.age_exception === 'requested').length
 
   return (
@@ -152,7 +169,7 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl font-semibold">
-            Teams <span className="text-muted-foreground">({teams.size}{comp.max_teams ? ` of ${comp.max_teams}` : ''} · {players} players)</span>
+            Teams <span className="text-muted-foreground">({spotsHeld}{comp.max_teams ? ` of ${comp.max_teams}` : ''} · {players} players)</span>
           </h2>
           <Button asChild variant="outline" size="sm">
             <a href={`/organizer/competitions/${comp.id}/export`} download>Export roster (CSV)</a>
@@ -216,6 +233,42 @@ export default async function ManageCompetition({ params }: { params: Promise<{ 
         ))}
         {!teams.size && <p className="text-muted-foreground">No teams have registered yet.</p>}
       </section>
+
+      {archived.length > 0 && (
+        <section className="space-y-3">
+          <h2 className="font-display text-xl font-semibold">
+            Removed for non-payment <span className="text-muted-foreground">({archived.length})</span>
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Unpaid teams get a reminder {REMIND_AFTER_HOURS} hours after registering and are removed {REMOVE_AFTER_REMINDER_HOURS} hours
+            later, which frees their name and players. Nobody on these teams was charged.
+          </p>
+          <div className="overflow-x-auto rounded-xl border">
+            <table className="w-full text-sm">
+              <thead className="bg-muted/40 text-left text-muted-foreground">
+                <tr><th className="p-3">Team</th><th className="p-3">Captain</th><th className="p-3">Players</th><th className="p-3">Registered</th><th className="p-3">Removed</th></tr>
+              </thead>
+              <tbody>
+                {archived.map((a) => (
+                  <tr key={a.id} className="border-t align-top">
+                    <td className="p-3 font-medium">
+                      {a.team_name}
+                      {a.back && <span className="ml-2 text-xs font-semibold text-brand-yellow">Registered again</span>}
+                    </td>
+                    <td className="p-3">{a.captain_email ?? '—'}</td>
+                    <td className="p-3 text-muted-foreground">{a.roster.map((m) => m.full_name).join(', ') || '—'}</td>
+                    <td className="p-3 whitespace-nowrap">{a.registered_at ? formatDate(a.registered_at, 'date') : '—'}</td>
+                    <td className="p-3 whitespace-nowrap">
+                      {formatDate(a.archived_at, 'date')}
+                      <span className="block text-xs text-muted-foreground">{a.reason === 'unpaid_replaced' ? 'Name or captain reused' : 'After reminder'}</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {isOwner && (
         <section className="space-y-3 rounded-xl border border-destructive/30 p-5">

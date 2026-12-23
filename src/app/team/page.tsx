@@ -78,6 +78,30 @@ export default async function TeamPage({
     ? !!(await queryOne(`select 1 from team_members where team_id = $1 and user_id = $2`, [team.id, user.id]))
     : false
 
+  // A team removed for non-payment: tell its captain what happened instead of "not found".
+  const archived = !team && UUID.test(id)
+    ? await queryOne<{ team_name: string; competition_id: string; competition_title: string; archived_at: Date }>(
+        `select a.team_name, a.competition_id, c.title as competition_title, a.archived_at
+           from archived_teams a join competitions c on c.id = a.competition_id
+          where a.id = $1 and a.captain_user_id = $2`,
+        [id, user.id]
+      )
+    : null
+  if (archived) {
+    return (
+      <div className="mx-auto max-w-md px-4 py-20 text-center">
+        <h1 className="text-3xl font-bold">Team removed</h1>
+        <p className="mt-3 text-muted-foreground">
+          “{archived.team_name}” was removed from {archived.competition_title} on {formatDate(archived.archived_at, 'date')} because
+          the payment wasn’t completed. Nobody was charged. You can register again while registration is open and spots remain.
+        </p>
+        <Button className="mt-6" asChild>
+          <Link href={`/competitions/${archived.competition_id}`}>View the competition</Link>
+        </Button>
+      </div>
+    )
+  }
+
   if (!team || !isMember) {
     return (
       <div className="mx-auto max-w-md px-4 py-20 text-center">

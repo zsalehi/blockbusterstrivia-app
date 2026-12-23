@@ -4,6 +4,8 @@ import crypto from "node:crypto"
 import type { PoolClient } from "pg"
 import { revalidatePath } from "next/cache"
 import { isUniqueViolation, query, queryOne, withTransaction } from "./db"
+import { holdsSpot } from "./team-status"
+import { archiveTeams } from "./unpaid-teams"
 import { emailLayout, emailShell, escapeHtml, sendEmail, sendEmailsPaced } from "./email"
 import { isRegistrationOpen } from "./competition"
 import { formatMoney, HOLD_MINUTES, isPaid, paymentModeLabel, type PaymentMode } from "./payment-rules"
@@ -142,7 +144,7 @@ async function insertInvites(
 }
 
 // Teams that hold a spot: everyone except unpaid teams whose 60-minute hold has run out.
-export const HOLDS_SPOT_SQL = `(payment_status <> 'awaiting_payment' or hold_expires_at > now())`
+export const HOLDS_SPOT_SQL = holdsSpot()
 
 export async function spotsTaken(db: PoolClient, competitionId: string, excludeTeamId?: string): Promise<number> {
   const { rows } = await db.query<{ n: string }>(
@@ -241,7 +243,7 @@ export async function registerTeam(
       await db.query(`select pg_advisory_xact_lock(hashtext($1))`, [`register:${comp.id}`])
 
       // An unpaid team whose hold ran out over an hour ago gives way if it blocks this registration
-      // (same team name, or the same captain trying again). Its unpaid checkout links are cancelled.
+      // (same team name, or the same captain trying again). It's archived and its checkout links cancelled.
       const { rows: stale } = await db.query<{ id: string }>(
         `select id from teams
           where competition_id = $1 and payment_status = 'awaiting_payment'
@@ -250,16 +252,7 @@ export async function registerTeam(
           for update`,
         [comp.id, teamName, user.id, HOLD_MINUTES]
       )
-      const staleLinks: (string | null)[] = []
-      if (stale.length) {
-        const ids = stale.map((r) => r.id)
-        const { rows } = await db.query<{ square_payment_link_id: string | null }>(
-          `update payments set status = 'canceled' where team_id = any($1) and status = 'pending' returning square_payment_link_id`,
-          [ids]
-        )
-        staleLinks.push(...rows.map((r) => r.square_payment_link_id))
-        await db.query(`delete from teams where id = any($1)`, [ids])
-      }
+      const staleLinks = await archiveTeams(db, stale.map((r) => r.id), "unpaid_replaced")
 
       if (comp.max_teams !== null && (await spotsTaken(db, comp.id)) >= comp.max_teams) {
         throw new UserError("This competition is full.")
@@ -340,6 +333,16 @@ export async function loadRosterForNotice(db: PoolClient, teamId: string): Promi
   }))
 }
 
+// Teams archived for non-payment in this competition with the same name or the same captain.
+export async function previouslyArchived(competitionId: string, teamName: string, captainEmail: string) {
+  return query<{ team_name: string; archived_at: Date }>(
+    `select team_name, archived_at from archived_teams
+      where competition_id = $1 and (lower(team_name) = lower($2) or lower(captain_email) = lower($3))
+      order by archived_at desc limit 5`,
+    [competitionId, teamName, captainEmail]
+  )
+}
+
 export async function notifyAdmins(opts: {
   teamId: string
   teamName: string
@@ -366,6 +369,7 @@ export async function notifyAdmins(opts: {
     .join("")
   const link = `${siteUrl}/team?id=${opts.teamId}`
   const exceptions = opts.members.filter((m) => m.age_exception_note).length
+  const previous = await previouslyArchived(opts.comp.id, opts.teamName, opts.captainEmail)
   const review = `${siteUrl}/organizer/competitions/${opts.comp.id}`
   const html = emailShell({
     heading: "New team registration",
@@ -373,6 +377,7 @@ export async function notifyAdmins(opts: {
     footer: "Sent to the registration notification list. This email contains player contact details; please don’t forward it.",
     content: `
       ${opts.paidNote ? `<p style="margin:0 0 12px;color:#2f7a4b"><b>${escapeHtml(opts.paidNote)}</b></p>` : ""}
+      ${previous.length ? `<p style="margin:0 0 12px;color:#b4462f"><b>Registered before without paying:</b> ${previous.map((a) => `“${escapeHtml(a.team_name)}”, removed ${escapeHtml(formatDate(a.archived_at, "date"))}`).join("; ")}</p>` : ""}
       <p style="margin:0 0 20px"><b>Team:</b> ${escapeHtml(opts.teamName)}<br>
         <b>Competition:</b> ${escapeHtml(opts.comp.title)}<br>
         <b>Captain:</b> ${escapeHtml(opts.captainEmail)}<br>
